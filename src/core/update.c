@@ -37,7 +37,7 @@
 #define SB_PKG_PREFIX SB_APP_ID "_" /* a release file's name before its version (tools/build.sh may set another per target) */
 #endif
 #ifdef SB_PHONE
-#define UPD_GH "https://api.github.com/repos/eualexsantos1353-code/android-phone/releases?per_page=8" /* Lumen: as próprias releases */
+#define UPD_GH "https://api.github.com/repos/eualexsantos1353-code/android-phone/releases?per_page=100" /* Lumen: as próprias releases (100: o GitHub ordena os nomes como texto, a 1.3.10 vinha depois da 1.3.2 e ficava de fora) */
 #else
 #define UPD_GH "https://api.github.com/repos/stremio-origin/" SB_REPO "/releases?per_page=8"
 #endif
