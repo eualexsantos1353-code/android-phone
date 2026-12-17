@@ -68,6 +68,8 @@ static float sw_k(void) { if (!swOn) return 1; if (!swReadyAt) return 0; float k
 static float feat_draw(float y) {
   float hh = SB_W * 1.02f + INS_T, W = SB_W; int wide = SB_W > SB_H, tab = ph_tabw(); if (wide) hh = SB_H * 0.74f; if (tab) hh = SB_H * 0.62f; /* (a tablet sideways: a big picture at the top; going down it slides away slower and dims, the rows come up over it) */
   float bh = tab ? W * 9 / 16 : hh, boff = tab ? clampf(bh * 0.35f - hh / 2, 0, bh - hh) : 0, py = tab && y < 0 ? y * 0.5f : y, gone = tab ? clampf(-y / (hh * 0.8f), 0, 1) : 0; /* (the band: the picture whole, framed a third of the way down where faces are, never cut through the middle) */ /* (sideways: shorter, its words up out of the bar's way) */ /* (sideways: the screen's height, not its width) */
+  int card = !wide && !tab; /* Lumen (the prototype): upright, the spotlight is a big rounded card on the page, its words on its foot, Watch and + under them */
+  float cX = PAD, cY = y + INS_T + 96, cW = W - 2 * PAD, cH = hh - INS_T - 96 - 70, cR = 44; if (card) { bh = cH; }
   int ffit = wide && !tab ? 2 : 1; /* (a phone sideways: the poster's own top kept, cut from the bottom only; no notch on top there) */
   if (!F.n) { GLuint ot = swOn && swOld[0] ? img_get_shaped(swOld, (int)W, (int)bh, 0, ffit) : 0; gfx_clip_push(0, y, W, hh); if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1); else ph_box(0, y, W, hh, 0); gfx_clip_pop(); return hh; } /* (the new titles not known yet: the picture shown before stays) */
   /* the strip: the finger moves it; let go, it settles on the page it was nearest (a flick goes one on); alone 5 s, it goes on */
@@ -91,14 +93,15 @@ static float feat_draw(float y) {
   { float f = clampf(F.s.pos / W, 0, (float)(F.n - 1)); int i0 = (int)floorf(f); if (i0 > F.n - 1) i0 = F.n - 1; float t = f - i0; t = t * t * (3 - 2 * t); /* the one going under, the next over it fading in: never an edge between them */
     for (int q = 0; q < 2; q++) { int i = i0 + q; if (i >= F.n || (q == 1 && t < 0.003f)) continue; const Item *hi = &F.it[i]; char buf[600];
       const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) { sb_fill_item(&full, hm, hi->type); if (!full.poster[0]) snprintf(full.poster, sizeof full.poster, "%s", hi->poster); } else full = *hi;
-      const char *bg = sb_bg_mid(&full, buf, sizeof buf); GLuint tx = bg && *bg ? img_get_shaped(bg, (int)W, (int)bh, 0, ffit) : 0; if (i == F.idx && bg) { snprintf(keepUrl, sizeof keepUrl, "%s", bg); keepW = (int)W; keepH = (int)bh; keepFit = ffit; } float k = q ? 1.05f - 0.05f * t : 1 + 0.03f * t; /* the old one drifts a little closer, the new settles in */
-      gfx_opacity_push(q ? t : 1); gfx_scale_push(k, k, W / 2, y + hh / 2); if (!tx || !ph_picture(tx, 0, py - boff, W, bh, 0, WHITE_A((int)(255 * (1 - 0.7f * gone))))) ph_box(0, y, W, hh, 0); gfx_scale_pop(); gfx_opacity_pop(); } }
+      const char *bg = sb_bg_mid(&full, buf, sizeof buf); GLuint tx = bg && *bg ? (card ? img_get_shaped(bg, (int)cW, (int)cH, 0, 1) : img_get_shaped(bg, (int)W, (int)bh, 0, ffit)) : 0; if (i == F.idx && bg) { snprintf(keepUrl, sizeof keepUrl, "%s", bg); keepW = (int)W; keepH = (int)bh; keepFit = ffit; } float k = q ? 1.05f - 0.05f * t : 1 + 0.03f * t; /* the old one drifts a little closer, the new settles in */
+      gfx_opacity_push(q ? t : 1); gfx_scale_push(k, k, W / 2, y + hh / 2); if (card) { if (!tx || !ph_picture(tx, cX, cY, cW, cH, cR, WHITE_A(255))) ph_box(cX, cY, cW, cH, cR); } else if (!tx || !ph_picture(tx, 0, py - boff, W, bh, 0, WHITE_A((int)(255 * (1 - 0.7f * gone))))) ph_box(0, y, W, hh, 0); gfx_scale_pop(); gfx_opacity_pop(); } }
   { int nx = (F.idx + 1) % F.n; if (nx != F.idx) { const Item *ni = &F.it[nx]; const cJSON *nm = sb_meta_cached(ni->type, ni->id); Item nf; if (nm) sb_fill_item(&nf, nm, ni->type); else nf = *ni; char nb[600]; const char *nbg = sb_bg_mid(&nf, nb, sizeof nb); if (nbg && *nbg) img_get_shaped(nbg, (int)W, (int)bh, 0, ffit); } } /* the next title's picture asked ahead: on a big screen it takes a moment, and it is there when its turn comes */
   gfx_opacity_pop();
   { int i = 0; float px = 0; (void)i; (void)px;
-    gfx_rrect_v(0, y, W, INS_T + 120, 0, BLACK_A(120), BLACK_A(0)); { uint32_t pg = disc_page(); float g0 = y + hh * 0.30f, gh = hh * 0.62f; /* into the page: eased in eight steps (no edge where a straight fade ends, whatever the picture), solid for the last part */
+    if (card) { gfx_rrect_v(cX, cY + cH * 0.38f, cW, cH * 0.62f, cR, BLACK_A(0), BLACK_A(235)); gfx_ring(cX, cY, cW, cH, cR, 1, WHITE_A(22)); } /* (the card: dark at its foot for its words) */
+    else { gfx_rrect_v(0, y, W, INS_T + 120, 0, BLACK_A(120), BLACK_A(0)); { uint32_t pg = disc_page(); float g0 = y + hh * 0.30f, gh = hh * 0.62f; /* into the page: eased in eight steps (no edge where a straight fade ends, whatever the picture), solid for the last part */
       for (int q = 0; q < 8; q++) { float u0 = q / 8.0f, u1 = (q + 1) / 8.0f, e0 = u0 * u0 * (3 - 2 * u0), e1 = u1 * u1 * (3 - 2 * u1); gfx_rrect_v(0, g0 + gh * u0, W, gh * (u1 - u0), 0, col_alpha(pg, e0), col_alpha(pg, e1)); /* (edge to edge: an overlap would show as a line) */ }
-      gfx_rect(0, g0 + gh, W, hh - (g0 + gh - y) + 2, pg); }
+      gfx_rect(0, g0 + gh, W, hh - (g0 + gh - y) + 2, pg); } }
     if (wide) { uint32_t pg2 = disc_page(); for (int q = 0; q < 8; q++) { float u0 = q / 8.0f, u1 = (q + 1) / 8.0f, e0 = 1 - u0 * u0 * (3 - 2 * u0), e1 = 1 - u1 * u1 * (3 - 2 * u1); gfx_rrect_h(W * 0.62f * u0, y, W * 0.62f * (u1 - u0), hh, 0, col_alpha(pg2, 0.62f * e0), col_alpha(pg2, 0.62f * e1)); } } /* in the page's own colour: where it meets the page there is nothing to see */ /* sideways, as on the TV: a shade from the left that its words sit on */
   }
   /* its words: they move a little more and fade quicker */
@@ -107,20 +110,27 @@ static float feat_draw(float y) {
     gfx_opacity_push(al * swk); gfx_offset_push(px * 0.4f, 0);
     const TmdbLoc *TL = tmdb_loc(hi->type, hi->id, 1); /* Lumen: titulo, sinopse, generos e logo no idioma do app */
     float lw = wide ? W * 0.34f : W * 0.64f, lh = wide ? 170 : 130, ly = wide ? y + hh - 96 - (lh + 60 + 3 * 32) : y + hh - 390, tw0 = wide ? W * 0.42f : W - 2 * PAD, cx = wide ? PAD + 20 : W / 2;
-    if (tab) { lw = W * 0.30f; lh = 190; tw0 = W * 0.40f; cx = PAD + 36; ly = y + hh - 70 - (lh + 14 + 34 + 12 + 3 * 34); } /* a tablet sideways: a column of its own on the left, its words larger */ int al0 = wide ? ALIGN_START : ALIGN_CENTER; /* sideways: bottom left over the picture, as on the TV; upright: centred */ char lb[600]; const char *logo = sb_logo_of(&full, lb, sizeof lb); float asp = 0; if (TL && TL->logo && *TL->logo) logo = TL->logo;
+    if (tab) { lw = W * 0.30f; lh = 190; tw0 = W * 0.40f; cx = PAD + 36; ly = y + hh - 70 - (lh + 14 + 34 + 12 + 3 * 34); } /* a tablet sideways: a column of its own on the left, its words larger */ int al0 = wide || card ? ALIGN_START : ALIGN_CENTER; if (card) { lw = cW * 0.62f; lh = 110; cx = cX + 32; tw0 = cW - 64; ly = cY + cH - 32 - 64 - 24 - 34 - 12 - lh; } /* sideways: bottom left over the picture, as on the TV; upright: centred */ char lb[600]; const char *logo = sb_logo_of(&full, lb, sizeof lb); float asp = 0; if (TL && TL->logo && *TL->logo) logo = TL->logo;
     const char *hname = TL && TL->name && *TL->name ? TL->name : hi->name;
     GLuint lt = logo && *logo ? img_get(logo, (int)lw, (int)lh, &asp) : 0;
-    if (lt && asp > 0) { float w = lw, h = w / asp; if (h > lh) { h = lh; w = h * asp; } gfx_image(lt, wide ? cx : W / 2 - w / 2, ly + lh - h, w, h, 0, WHITE_A(255), 0, 0, 1, 1); }
-    else if (!(logo && *logo) || img_failed(logo)) text_draw_wrapped(hname, cx, ly + lh - 108, wide ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
+    if (lt && asp > 0) { float w = lw, h = w / asp; if (h > lh) { h = lh; w = h * asp; } gfx_image(lt, wide || card ? cx : W / 2 - w / 2, ly + lh - h, w, h, 0, WHITE_A(255), 0, 0, 1, 1); }
+    else if (!(logo && *logo) || img_failed(logo)) text_draw_wrapped(hname, cx, ly + lh - 108, wide || card ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
     { char g[200]; const char *kind = !strcmp(hi->type, "series") ? T("Series") : T("Film"); snprintf(g, sizeof g, "%s  \xc2\xb7  %s", i == 0 && F.dayPick ? T("Pick of the day") : T("Trending now"), kind); const cJSON *gg; int k = 0; if (TL && TL->ngenres) { for (; k < TL->ngenres && k < 2; k++) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", TL->genres[k]); } } else cJSON_ArrayForEach(gg, js_arr(hm, "genres")) if (cJSON_IsString(gg) && k < 2) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", gg->valuestring); k++; }
       { const char *rt = js_str(hm, "imdbRating", ""); if (*rt) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  IMDb %s", rt); } }
       text_draw(g, cx, ly + lh + 14, tab ? F_SMALL + 3 : F_SMALL, 600, WHITE_A(205), 0.2f, tw0, al0); }
-    { const char *d = TL && TL->overview && *TL->overview ? TL->overview : js_str(hm, "description", hi->description); if (d && *d) { if (tab) text_draw_wrapped(d, cx, ly + lh + 14 + 34 + 12, tw0 - 20, 3, F_BODY - 1, 400, WHITE_A(210), 0, al0, 34); else text_draw_wrapped(d, cx, ly + lh + 60, tw0 - 20, 3, F_SMALL + 1, 400, WHITE_A(200), 0, al0, 32); } } /* its story, under it */
-    if (i == F.idx) hit_act(0, y + INS_T + 60, W, hh - 120 - INS_T, feat_act, 0, i);
+    if (card) { /* the pill on top (the pick of the day, or trending), Watch and + at the foot */
+      const char *pl = i == 0 && F.dayPick ? T("Pick of the day") : T("Trending now"); char up[64]; snprintf(up, sizeof up, "%s", pl); for (char *c = up; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
+      float pw = text_width(up, F_TINY, 800, 1.2f) + 28, ph = text_line_height(F_TINY) + 14; gfx_rrect(cX + 24, cY + 24, pw, ph, ph / 2, BLACK_A(150)); text_draw(up, cX + 38, cY + 31, F_TINY, 800, ACC2 | 0xff000000u, 1.2f, 0, ALIGN_LEFT);
+      float by = cY + cH - 32 - 64, bw = cW - 64 - 64 - 16; int p1 = ph_pressed(cX + 32, by, bw, 64), p2 = ph_pressed(cX + 32 + bw + 16, by, 64, 64);
+      gfx_rrect(cX + 32, by, bw, 64, 22, p1 ? WHITE_A(220) : WHITE_A(245)); icon_draw("play", cX + 32 + bw / 2 - 70, by + 18, 28, BLACK_A(230)); text_draw(T("Watch"), cX + 32 + bw / 2 - 32, by + 32 - text_line_height(F_BODY) / 2.0f, F_BODY, 800, BLACK_A(230), 0, 0, ALIGN_LEFT);
+      gfx_rrect(cX + 32 + bw + 16, by, 64, 64, 22, p2 ? WHITE_A(60) : BLACK_A(120)); gfx_ring(cX + 32 + bw + 16, by, 64, 64, 22, 1, WHITE_A(60)); icon_draw(lib_has(hi->id) ? "ph_lib" : "ph_plus", cX + 32 + bw + 16 + 18, by + 18, 28, WHITE_A(235));
+      if (i == F.idx) { hit_act(cX + 32, by, bw, 64, feat_act, 1, i); hit_act(cX + 32 + bw + 16, by, 64, 64, feat_act, 2, i); } }
+    else { const char *d = TL && TL->overview && *TL->overview ? TL->overview : js_str(hm, "description", hi->description); if (d && *d) { if (tab) text_draw_wrapped(d, cx, ly + lh + 14 + 34 + 12, tw0 - 20, 3, F_BODY - 1, 400, WHITE_A(210), 0, al0, 34); else text_draw_wrapped(d, cx, ly + lh + 60, tw0 - 20, 3, F_SMALL + 1, 400, WHITE_A(200), 0, al0, 32); } } /* its story, under it */
+    if (i == F.idx) { if (card) hit_act(cX, cY, cW, cH - 32 - 64 - 16, feat_act, 0, i); else hit_act(0, y + INS_T + 60, W, hh - 120 - INS_T, feat_act, 0, i); }
     gfx_offset_pop(); gfx_opacity_pop(); }
   gfx_clip_pop();
   /* the dots: the one shown long, the others small, gliding */
-  { float dy = y + hh - 34, tot = 0; for (int i = 0; i < F.n; i++) { tween_to(&F.dotW[i], i == F.idx ? 34 : 12, 0.3f, EASE_WEB); tween_tick(&F.dotW[i], phDt); tot += F.dotW[i].v + 10; } tot -= 10;
+  { float dy = card ? cY + cH + 26 : y + hh - 34, tot = 0; for (int i = 0; i < F.n; i++) { tween_to(&F.dotW[i], i == F.idx ? 34 : 12, 0.3f, EASE_WEB); tween_tick(&F.dotW[i], phDt); tot += F.dotW[i].v + 10; } tot -= 10;
     float dx = W / 2 - tot / 2; for (int i = 0; i < F.n; i++) { float w = F.dotW[i].v, on = clampf((w - 12) / 22, 0, 1); gfx_rrect(dx, dy, w, 12, 6, col_mix(WHITE_A(80), WHITE_A(240), on)); if (i == F.idx && app_now() - F.touchAt < 5 && !F.s.drag) { float f = (float)((app_now() - F.touchAt) / 5); gfx_clip_push(dx, dy - 1, w * f, 14); gfx_rrect(dx, dy, w, 12, 6, ACC2 | 0xff000000u); gfx_clip_pop(); } /* (the whole dot revealed from its start: never a rounded shape narrower than its rounding) */ dx += w + 10; } } /* (the one shown fills up until it moves on) */
   return hh;
 }
