@@ -388,6 +388,14 @@ static void link_label(char *out, size_t cap, char *host, size_t hcap) { const c
     for (const char *c = b; c < q && o + 1 < cap; c++) { if (*c == '%' && c + 2 < q && isxdigit((unsigned char)c[1]) && isxdigit((unsigned char)c[2])) { char hx[3] = { c[1], c[2], 0 }; out[o++] = (char)strtol(hx, NULL, 16); c += 2; } else out[o++] = *c == '+' ? ' ' : *c; } out[o] = 0; }
   { char *dot = strrchr(out, '.'); if (dot && dot > out && strlen(dot) <= 5) { static const char *EXT[] = { ".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".ts", ".m3u8", ".mpd", ".flv", ".wmv" }; for (unsigned i = 0; i < sizeof EXT / sizeof *EXT; i++) if (!strcasecmp(dot, EXT[i])) { *dot = 0; break; } } } /* (a film's name, not its file's kind) */
   if (!out[0]) snprintf(out, cap, "%s", host && host[0] ? host : T("Link")); }
+/* Lumen: buscas recentes (8, uma por linha) */
+#define NREC 8
+static char rec[NREC][160]; static int nrec;
+static void rec_load(void) { nrec = 0; const char *p = store_get("recentSearch", ""); while (*p && nrec < NREC) { size_t n = strcspn(p, "\n"); if (n && n < 160) { memcpy(rec[nrec], p, n); rec[nrec][n] = 0; nrec++; } p += n; if (*p) p++; } }
+static void rec_add(const char *q) { while (*q == ' ') q++; if (strlen(q) < 2 || strchr(q, '\n') || !strncasecmp(q, "http", 4) || !strncasecmp(q, "magnet:", 7)) return; rec_load();
+  char all[NREC * 162]; size_t o = (size_t)snprintf(all, sizeof all, "%.159s", q); int k = 1; for (int i = 0; i < nrec && k < NREC; i++) if (strcasecmp(rec[i], q)) { o += (size_t)snprintf(all + o, sizeof all - o, "\n%s", rec[i]); k++; }
+  store_set("recentSearch", all); rec_load(); }
+static void rec_clear(int a, int b) { (void)a; (void)b; store_set("recentSearch", ""); nrec = 0; }
 static void search_layer_close(void); /* (Search over a page: put away before the film comes, as a title opened from it) */
 static void play_link(void) {
   if (!qLink[0]) return; Stream st; memset(&st, 0, sizeof st); char nm[200]; link_label(nm, sizeof nm, NULL, 0);
@@ -416,9 +424,10 @@ static TEd qE; static TEd *q_ed(void) { if (!qE.s) { qE.s = Q.q; qE.cap = sizeof
 static void q_text(const char *t) { ted_insert(q_ed(), t); Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; }
 static void field_act(int a, int b) { (void)a; (void)b; Q.editing = 1; phone_keyboard(1); }
 static void clear_act(int a, int b) { (void)a; (void)b; Q.q[0] = 0; qLink[0] = 0; qLinkHint = 0; q_ask(); Q.editing = 1; phone_keyboard(1); }
-static void sug_act(int i, int b) { (void)b; if (i < Q.nsug) { snprintf(Q.q, sizeof Q.q, "%s", Q.sug[i]); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); } }
+static void sug_act(int i, int b) { (void)b; if (i < Q.nsug) { snprintf(Q.q, sizeof Q.q, "%s", Q.sug[i]); rec_add(Q.q); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); } }
+static void rec_act(int i, int b) { (void)b; if (i < nrec) { snprintf(Q.q, sizeof Q.q, "%s", rec[i]); qE.len = qE.cur = qE.anc = (int)strlen(Q.q); rec_add(Q.q); Q.asked = Q.sugAsked = 1; Q.nsug = 0; q_ask(); Q.editing = 0; phone_keyboard(0); } }
 static void q_focus(int r, int i) { Q.fr = r; Q.fi = i; if (r >= 0 && r < Q.nd && i < Q.res[r].n) accent_tint_fetch(Q.res[r].items[i].id, Q.res[r].items[i].poster, Q.res[r].items[i].logo); }
-static void q_enter(const void *p) { (void)p; bg_clear(); Q.fr = -1; if (!Q.q[0]) { Q.editing = 1; phone_keyboard(1); } }
+static void q_enter(const void *p) { (void)p; bg_clear(); rec_load(); Q.fr = -1; if (!Q.q[0]) { Q.editing = 1; phone_keyboard(1); } }
 static void q_leave(void) { phone_keyboard(0); Q.editing = 0; }
 static void q_tick(float dt) { (void)dt; link_sync(); if (qLink[0] && !qLinkHint) { Q.sugAsked = Q.asked = 1; Q.nsug = 0; return; } if (!Q.sugAsked && Q.q[0] && app_now() - Q.typedAt > 0.12) { Q.sugAsked = 1; sugGen++; sb_suggest(Q.q, q_sug_only, (void *)(uintptr_t)sugGen); } /* the words first */
   if (!Q.asked && Q.q[0] && app_now() - Q.typedAt > 0.45) { Q.asked = 1; q_ask(); } }
@@ -438,7 +447,7 @@ static void q_draw(void) {
     text_draw_wrapped(nm, tx, ty, tw, 2, F_BODY + 4, 800, TXT, -0.2f, ALIGN_START, lh);
     { char sub[200]; snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", T("Play link"), host); text_draw(sub, tx, ty + nl * lh + 8, F_SMALL, 600, ACC2, 0, tw, ALIGN_START); }
     gfx_scale_pop(); hit_act(cx0, ccy, cw, ch, link_card_act, 0, 0); y += ch + 30; }
-  else if (!Q.q[0]) { float iy = top + (fieldY - top) * 0.35f; icon_draw("ph_search", SB_W / 2 - 50, iy, 100, WHITE_A(40)); text_draw_wrapped(T("Films, series and people, from your addons."), SB_W / 2, iy + 130, SB_W - 4 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_CENTER, 34); }
+  else if (!Q.q[0] && !nrec) { float iy = top + (fieldY - top) * 0.35f; icon_draw("ph_search", SB_W / 2 - 50, iy, 100, WHITE_A(40)); text_draw_wrapped(T("Films, series and people, from your addons."), SB_W / 2, iy + 130, SB_W - 4 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_CENTER, 34); }
   else if (Q.asked && Q.got >= Q.nd) { int any = 0; /* (none asked at all: said too, never a blank page) */ for (int i = 0; i < Q.nd; i++) any += Q.res[i].n; if (!any) text_draw(T("None found"), PAD, y + 10, F_BODY, 500, TXT2, 0, 0, ALIGN_START); }
   Q.v.max = y + Q.v.pos - fieldY + 40;
   { float th = INS_T + 88; gfx_rect(0, 0, SB_W, th, col_alpha(PAGE | 0xff000000u, 0.6f)); text_draw(T("Search"), PAD, INS_T + 44 - text_line_height(F_H2) / 2.0f, F_H2, 800, TXT, -0.3f, 0, ALIGN_START); }
@@ -449,6 +458,12 @@ static void q_draw(void) {
     gfx_shadow(PAD - 8, sy, SB_W - 2 * PAD + 16, sh, 26, 30, BLACK_A(130)); glass_rrect(PAD - 8, sy, SB_W - 2 * PAD + 16, sh, 26, RGBA(30, 27, 40, 245), 0.16f, 0.02f, 0.6f); hit_shield(PAD - 8, sy, SB_W - 2 * PAD + 16, sh);
     for (int i = 0; i < Q.nsug; i++) { float ry = sy + 8 + (Q.nsug - 1 - i) * rh; if (ph_pressed(PAD, ry, SB_W - 2 * PAD, rh)) gfx_rrect(PAD, ry, SB_W - 2 * PAD, rh, 18, WHITE_A(16));
       icon_draw("ph_search", PAD + 16, ry + 20, 36, WHITE_A(110)); text_draw(Q.sug[i], PAD + 68, ry + rh / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 500, TXT, 0, SB_W - 2 * PAD - 84, ALIGN_START); hit_act(PAD, ry, SB_W - 2 * PAD, rh, sug_act, i, 0); } }
+  if (!Q.q[0] && nrec && !qLinkHint) { float rh = 76, sh = (nrec + 1) * rh + 16, sy = fieldY - 16 - sh; /* Lumen: as recentes, onde ficam as sugestoes */
+    gfx_shadow(PAD - 8, sy, SB_W - 2 * PAD + 16, sh, 26, 30, BLACK_A(130)); glass_rrect(PAD - 8, sy, SB_W - 2 * PAD + 16, sh, 26, RGBA(30, 27, 40, 245), 0.16f, 0.02f, 0.6f); hit_shield(PAD - 8, sy, SB_W - 2 * PAD + 16, sh);
+    text_draw("Buscas recentes", PAD + 16, sy + 8 + rh / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, TXT2, 0, 0, ALIGN_START);
+    text_draw("Limpar", SB_W - PAD - 16, sy + 8 + rh / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, ACC2, 0, 0, ALIGN_END); hit_act(SB_W - PAD - 160, sy + 8, 160, rh, rec_clear, 0, 0);
+    for (int i = 0; i < nrec; i++) { float ry = sy + 8 + (i + 1) * rh; if (ph_pressed(PAD, ry, SB_W - 2 * PAD, rh)) gfx_rrect(PAD, ry, SB_W - 2 * PAD, rh, 18, WHITE_A(16));
+      icon_draw("ph_search", PAD + 16, ry + 20, 36, WHITE_A(110)); text_draw(rec[i], PAD + 68, ry + rh / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 500, TXT, 0, SB_W - 2 * PAD - 84, ALIGN_START); hit_act(PAD, ry, SB_W - 2 * PAD, rh, rec_act, i, 0); } }
   float r = 44, cy = fieldY + 44; int pr = ph_pressed(18, fieldY, 2 * r, 2 * r); gfx_shadow(18, fieldY + 6, 2 * r, 2 * r, r, 22, BLACK_A(120)); glass_rrect(18, fieldY, 2 * r, 2 * r, r, pr ? RGBA(60, 56, 74, 240) : RGBA(34, 31, 44, 236), 0.2f, 0.02f, 0.6f);
   icon_draw("ph_back", 18 + r - 22, cy - 22, 44, WHITE_A(240)); hit_act(18, fieldY, 2 * r, 2 * r, close_act, 0, 0);
   float fx = 18 + 2 * r + 12, fw = SB_W - 18 - fx - (2 * r + 12); gfx_shadow(fx, fieldY + 6, fw, 88, 44, 22, BLACK_A(120));
@@ -578,10 +593,10 @@ static void so_draw(void) {
 }
 static const Item *so_focused(void) { return q_focused(); }
 /* a result tapped (or OK on it): search closes and the title opens, the keyboard up or not */
-static void so_open(const Item *it) { Item c = *it; sOpen = 0; Q.editing = 0; phone_keyboard(0); tween_set(&sA, 0); app_overlay = NULL; app_open_item(&c); }
+static void so_open(const Item *it) { Item c = *it; rec_add(Q.q); sOpen = 0; Q.editing = 0; phone_keyboard(0); tween_set(&sA, 0); app_overlay = NULL; app_open_item(&c); }
 Screen searchLayer = { NULL, NULL, so_key, so_tick, so_draw, so_focused, so_open, q_text, NULL, NULL };
 static void so_kb_gone(void) { Q.editing = 0; }
-void ph_search_open(void) { extern void (*phKeyboardGone)(void); phKeyboardGone = so_kb_gone; if (app_overlay && app_overlay != &searchLayer) return; app_overlay = &searchLayer; sOpen = 1; tween_to(&sA, 1, 0.24f, EASE_WEB); Q.fr = -1; Q.editing = 1; phone_keyboard(1); }
+void ph_search_open(void) { extern void (*phKeyboardGone)(void); phKeyboardGone = so_kb_gone; rec_load(); if (app_overlay && app_overlay != &searchLayer) return; app_overlay = &searchLayer; sOpen = 1; tween_to(&sA, 1, 0.24f, EASE_WEB); Q.fr = -1; Q.editing = 1; phone_keyboard(1); }
 int ph_search_on(void) { return sOpen; }
 static void so_key_back(void);
 void ph_search_close(void) { if (sOpen) so_key_back(); } /* (a place in the bar tapped: search goes, the page shows) */

@@ -603,6 +603,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       const float SRH = RH * 0.84f, subX = PAD + 44 + 30; const char *limT = T("Slower than debrid, up to 500 MB extra per stream.");
       float limW = SB_W - PAD - 26 - subX, subH = pv ? SRH * tsub.v : 0, limH = pv && tlim.v > 0.005f ? (text_wrap_count(limT, limW, 3, F_SMALL - 2, 500, 0) * 28 + 16) * tlim.v * tsub.v : 0;
       const char *dataT = T("Uses more data, on mobile data too."); float dataH = pv && tsub.v > 0.005f ? (text_wrap_count(dataT, SB_W - 2 * PAD - 52, 2, F_SMALL - 2, 500, 0) * 28 + 6) * tsub.v : 0; /* (said under Previews while on: the data it takes) */
+      grp(y, 1); sw_row(y, "Modo noturno", "Segura as explos\xc3\xb5" "es e levanta as vozes", "nightMode", 0); y = grp_end();
       grp_h(y, (5 + pv) * RH + dataH + subH + limH);
       sw_row(y, T("Auto-play next episode"), NULL, "enableNextVideo", 1); y += RH;
       ch_row(y, T("Skip intro and recap"), NULL, "skipIntro", SKIPO, N(SKIPO), "auto"); y += RH;
@@ -684,15 +685,16 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         y += h + 30; }
       break;
     case P_LANG: title = T("Language"); { int keyRow = !tmdb_builtin();
-      { const char *cur = store_get("uiLang", "auto"); int n = i18n_lang_count(); if (n > 39) n = 39; /* every language at once, the one in use ticked: a tap picks it */
-        grp(y, n + 1); for (int i = 0; i <= n; i++) { const char *code = i ? i18n_lang_code(i - 1) : "auto"; int on = !strcmp(cur, code); rres = 90; row_base(y, NULL, 0, i ? i18n_lang_name(code) : T("Auto"), NULL, RH);
-          if (on) icon_draw("ph_check", gx + gw - 26 - 40, y + RH / 2 - 20, 40, ACC2); hit_act(gx, y, gw, RH, lang_row, i, 0); y += RH; } y = grp_end(); }
       if (keyRow) { int r = tmdb_key_paste_result(); if (r) toast(r > 0 ? "Chave guardada" : "O TMDB n\xc3\xa3o aceitou essa chave", 2600, NULL); }
       if (keyRow) { grp(y, 2); }
       if (keyRow) { int on = tmdb_has_key(); act_row(y, NULL, 0, T("Titles and descriptions"), on ? T("In the app\xe2\x80\x99s language, from TMDB") : "Em ingl\xc3\xaas. Cole sua chave gratuita do TMDB abaixo", NULL, 0); y += RH;
         if (on) { act_row(y, NULL, 0, T("Remove the TMDB key"), T("Titles and descriptions go back to English"), tmdb_act, 0); y += RH; }
         else { act_row(y, NULL, 0, "Colar chave do TMDB", "Copie em themoviedb.org e toque aqui", tmdb_paste_act, 0); y += RH; } }
-      if (keyRow) y = gTop + gH + 30; break; }
+      if (keyRow) y = gTop + gH + 30;
+      { const char *cur = store_get("uiLang", "auto"); int n = i18n_lang_count(); if (n > 39) n = 39; /* every language at once, the one in use ticked: a tap picks it */
+        grp(y, n + 1); for (int i = 0; i <= n; i++) { const char *code = i ? i18n_lang_code(i - 1) : "auto"; int on = !strcmp(cur, code); rres = 90; row_base(y, NULL, 0, i ? i18n_lang_name(code) : T("Auto"), NULL, RH);
+          if (on) icon_draw("ph_check", gx + gw - 26 - 40, y + RH / 2 - 20, 40, ACC2); hit_act(gx, y, gw, RH, lang_row, i, 0); y += RH; } y = grp_end(); }
+      break; }
     case P_ADDONS: { title = T("Addons"); cJSON *list = sb_addons(); int n = cJSON_GetArraySize(list), i = 0; const cJSON *ad;
       grp(y, 2); act_row(y, "st_add", TINT_GREEN, T("Add an addon"), T("From its link"), add_act, 0); y += RH; act_row(y, "st_addon", TINT_PINK, S.syncing ? T("Syncing…") : T("Sync addons now"), T("Fetch your addon list from your account"), sync_act, 0); y = grp_end();
       if (n) { grp(y, n); cJSON_ArrayForEach(ad, list) { const cJSON *mf = js_obj(ad, "manifest"); const char *nm = js_str(mf, "name", js_str(ad, "transportUrl", "?")); char ds[300]; snprintf(ds, sizeof ds, "%s", js_str(mf, "description", ""));

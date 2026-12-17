@@ -65,14 +65,23 @@ public final class VideoPlane {
     }
     private static void run(Runnable r) { if (Looper.myLooper() == Looper.getMainLooper()) r.run(); else ui.post(r); }
 
-    private static void ensure() {
-        MainActivity a = MainActivity.self;
-        if (a == null) return; if (vlc != null) { if (player == null) fresh(); return; } /* (made once; after a stream was let go, only a new player) */
+    static volatile boolean night; private static boolean builtNight;
+    private static ArrayList<String> options() {
         ArrayList<String> o = new ArrayList<>();
         o.add("--audio-time-stretch"); o.add("--avcodec-skiploopfilter=0"); o.add("--avcodec-skip-frame=0"); o.add("--avcodec-skip-idct=0"); o.add("--no-avcodec-corrupted"); /* (the edges of the blocks smoothed; a picture missing what it is built on is dropped, never shown as coloured blocks: a start, a seek, a torrent catching up) */
         o.add("--network-caching=1500"); o.add("--deinterlace=0"); o.add("--no-sub-autodetect-file");
         o.add("--freetype-rel-fontsize=16"); o.add("--freetype-color=16777215"); o.add("--freetype-background-opacity=0");
-        vlc = new LibVLC(a, o);
+        builtNight = night;
+        if (builtNight) { o.add("--audio-filter=compressor"); o.add("--compressor-rms-peak=0"); o.add("--compressor-attack=20"); o.add("--compressor-release=250"); o.add("--compressor-threshold=-24"); o.add("--compressor-ratio=4"); o.add("--compressor-knee=5"); o.add("--compressor-makeup-gain=8"); }
+        return o;
+    }
+
+    private static void ensure() {
+        MainActivity a = MainActivity.self;
+        if (a == null) return;
+        if (vlc != null && builtNight != night && view != null) { retire(); vlc = new LibVLC(a, options()); fresh(); return; } /* Lumen: o modo noturno mudou: outro libVLC, vale no proximo video */
+        if (vlc != null) { if (player == null) fresh(); return; } /* (made once; after a stream was let go, only a new player) */
+        vlc = new LibVLC(a, options());
         events = ev -> {
             switch (ev.type) {
                 case MediaPlayer.Event.Opening: state = 1; ev("opening"); break;

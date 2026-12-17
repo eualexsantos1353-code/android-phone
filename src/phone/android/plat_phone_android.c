@@ -20,6 +20,7 @@
 #include "platform/mem.h"
 #include "core/keys.h"
 #include "core/video.h"
+#include "core/store.h"
 #include "core/applog.h"
 #include <SDL2/SDL_timer.h>
 #include "phone/phone.h"
@@ -150,7 +151,7 @@ static jmethodID vm(const char *name, const char *sig) { return sm(env(), name, 
 static struct { long long st, pos, dur, buf, w, h, live; int stuck; } V; static char vErr[96]; static int surfW = 1, surfH = 1, vHasMedia; static double seekTo = -1; static Uint32 seekAt;
 static void vcall(const char *name) { JNIEnv *e = env(); jmethodID m = vm(name, "()V"); if (m) (*e)->CallStaticVoidMethod(e, cls(e), m); }
 int video_init(const char *appId) { (void)appId; return 1; }
-void video_load(const char *url) { fprintf(stderr, "[video] load %.160s\n", url); JNIEnv *e = env(); jmethodID m = vm("vLoad", "(Ljava/lang/String;Ljava/lang/String;J)V"); if (!m) return;
+void video_load(const char *url) { fprintf(stderr, "[video] load %.160s\n", url); JNIEnv *e = env(); { jmethodID n = vm("vNight", "(Z)V"); if (n) (*e)->CallStaticVoidMethod(e, cls(e), n, (jboolean)(store_bool("nightMode", 0) != 0)); } jmethodID m = vm("vLoad", "(Ljava/lang/String;Ljava/lang/String;J)V"); if (!m) return;
   const char *h = ""; /* a stream's own headers go through the app's local proxy (core/hproxy.c), as on the TV */
   jstring a = js(e, url), b = js(e, h); (*e)->CallStaticVoidMethod(e, cls(e), m, a, b, (jlong)0); (*e)->DeleteLocalRef(e, a); (*e)->DeleteLocalRef(e, b);
   memset(&V, 0, sizeof V); V.st = 1; vErr[0] = 0; vHasMedia = 1; seekTo = -1; }

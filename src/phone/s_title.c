@@ -23,10 +23,12 @@
 #define CASTN 12 /* the people: TMDB's, in billing order (directors and writers of a film first), as on the TV */
 #include "screens/detail.h"
 #include "core/rating.h"
+#include "core/tmdb.h"
 
 typedef struct { const cJSON *v; char id[SB_VID], name[256], thumb[512], ov[700], date[32]; int ep, sn; } Ep;
 typedef struct { int sn, first, n; } Season;
-static struct { DetailParams p; Item it; cJSON *meta; int gotMeta, openStreams; unsigned gen; Ep *eps; int ne; Season seasons[64]; int ns, cur; int tab; ItemList sim; int simGot; Scroll v, sv, fv; char genres[200], facts[2][120]; char cast[CASTN][96]; char face[CASTN][512]; char faceId[CASTN][16]; char role[CASTN][96]; int tid[CASTN]; int ncast, faceGot, credOn, faceAsked; double castAt; Rating rate; int rateGot; int descOpen; int *watched; int fi; Timer1 in; } D;
+static struct { DetailParams p; Item it; cJSON *meta; int gotMeta, openStreams; unsigned gen; Ep *eps; int ne; Season seasons[64]; int ns, cur; int tab; ItemList sim; int simGot; Scroll v, sv, fv; char genres[200], facts[2][120]; char cast[CASTN][96]; char face[CASTN][512]; char faceId[CASTN][16]; char role[CASTN][96]; int tid[CASTN]; int ncast, faceGot, credOn, faceAsked; double castAt; Rating rate; int rateGot; int descOpen; int *watched; int fi; Timer1 in; int locDone; } D;
+static const char *show_name(void) { const char *n = js_str(D.meta, "locName", ""); return n && *n ? n : D.it.name; }
 
 static int cmp_ep(const void *a, const void *b) { const Ep *x = a, *y = b; if ((x->sn == 0) != (y->sn == 0)) return x->sn == 0 ? 1 : -1; if (x->sn != y->sn) return x->sn - y->sn; return x->ep - y->ep; }
 static int is_series(void) { return D.ne > 0; }
@@ -258,7 +260,7 @@ static int ep_hid(int k) { if (!spoil_mode() || k < 0 || k >= D.ne || !D.eps[k].
 static void ep_act(int k, int b) { (void)b; if (k < 0 || k >= D.ne || hold_ended()) return; if (ep_hid(k)) { spoil_reveal(D.eps[k].id); pplat_haptic_k(HK_TICK, 0.6f); return; } Ep *e = &D.eps[k]; char nm[300]; snprintf(nm, sizeof nm, "S%d E%d  %s", e->sn, e->ep, e->name); extern int best_on(void); extern void player_choose_best(const char *type, const char *id, const char *vid); if (best_on()) player_choose_best(D.it.type, D.it.id, e->id); else ph_streams_show(&D.it, e->id, nm); } /* the best fit at once when that is on */
 
 static struct { Item it; float pos; int tab; } H[12]; static int nh, leftPage;
-static void load(const Item *it, int openStreams) { D.gen++; D.it = *it; D.meta = NULL; D.gotMeta = 0; D.openStreams = openStreams; D.ne = 0; D.ns = 0; D.tab = 0; D.descOpen = 0; D.ncast = 0; D.simGot = 0; itemlist_clear(&D.sim); memset(&D.v, 0, sizeof D.v); memset(&D.sv, 0, sizeof D.sv); memset(&D.fv, 0, sizeof D.fv); D.fi = -1;
+static void load(const Item *it, int openStreams) { D.locDone = 0; D.gen++; D.it = *it; D.meta = NULL; D.gotMeta = 0; D.openStreams = openStreams; D.ne = 0; D.ns = 0; D.tab = 0; D.descOpen = 0; D.ncast = 0; D.simGot = 0; itemlist_clear(&D.sim); memset(&D.v, 0, sizeof D.v); memset(&D.sv, 0, sizeof D.sv); memset(&D.fv, 0, sizeof D.fv); D.fi = -1;
   accent_scope(it->id, it->poster, it->logo); /* the colour now, from what the card had */ sb_meta(it->type, it->id, on_meta, (void *)(uintptr_t)D.gen); }
 static void enter(const void *params) {
   const DetailParams *p = params; bg_clear(); timer_start(&D.in, 0.35f);
@@ -285,7 +287,17 @@ static void coll_check(void) {
   char key[24]; const char *nm; if (coll_of(D.it.type, D.it.id, key, sizeof key, &nm) != 1) return; const Coll *c = coll_get(key); if (!c || c->n < 2) return;
   int ix = coll_index(c, D.it.id); snprintf(CL.key, sizeof CL.key, "%s", key); snprintf(CL.name, sizeof CL.name, "%s", c->name[0] ? c->name : nm); CL.n = c->n; CL.ix = ix;
   if (ix >= 0) { char a[16], b[16]; snprintf(a, sizeof a, "%d", ix + 1); snprintf(b, sizeof b, "%d", c->n); snprintf(CL.line, sizeof CL.line, "%s \xc2\xb7 %s", T2("Part {n} of {m}", "n", a, "m", b), CL.name); } else snprintf(CL.line, sizeof CL.line, "%s", CL.name); }
-static void tick(float dt) { coll_check(); timer_tick(&D.in, dt); faces_tick(); cast_tick();
+/* Lumen: a traducao do TMDB chega depois dos detalhes; aplicada uma vez por pagina */
+static void loc_tick(void) {
+  if (!D.meta || D.locDone) return; int st = tmdb_state(D.it.type, D.it.id, 0);
+  if (st == TMDB_PENDING) return; D.locDone = 1; if (st != TMDB_READY) return;
+  const TmdbLoc *L = tmdb_loc(D.it.type, D.it.id, 0); if (!L) return; tmdb_apply_meta(D.meta, L);
+  const char *d = js_str(D.meta, "description", ""); if (*d) snprintf(D.it.description, sizeof D.it.description, "%s", d);
+  D.genres[0] = 0; const cJSON *g; int k = 0; cJSON_ArrayForEach(g, js_arr(D.meta, "genres")) if (cJSON_IsString(g) && k < 3) { size_t l = strlen(D.genres); snprintf(D.genres + l, sizeof D.genres - l, "%s%s", k ? "  \xc2\xb7  " : "", g->valuestring); k++; }
+  const char *lg = js_str(D.meta, "locLogo", ""); if (*lg) snprintf(D.it.logo, sizeof D.it.logo, "%s", lg);
+  if (D.ne) { int cur = D.cur; build_eps(); D.cur = cur; }
+}
+static void tick(float dt) { loc_tick(); coll_check(); timer_tick(&D.in, dt); faces_tick(); cast_tick();
   { static unsigned lv; unsigned lvNow = lib_version() + (tw_ver() * 2u + (unsigned)tw_on()) * 7919u; /* (Trakt's marks move it too) */ if (lv != lvNow) { lv = lvNow; if (D.ne && D.meta) { int *w = watched_map(); if (w) { free(D.watched); D.watched = w; } } } } } /* (watched marks follow the library: a film finished, the series caught up, earlier ones rewatched) */
 static void draw(void) { ph_fly_ready(&D.it);
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &D.v, 1); scroll_tick(&D.v);
@@ -305,7 +317,7 @@ static void draw(void) { ph_fly_ready(&D.it);
     int logoReady = lt && asp > 0, wait = logo && *logo && !lt && !img_failed(logo) && app_now() - openAt < 2.5; /* the logo is waited for (never the name first, then the logo over it) */ tween_to(&la, logoReady || !wait ? 1 : 0, 0.35f, EASE_CSS_EASE); tween_tick(&la, phDt);
     gfx_opacity_push(la.v);
     if (logoReady) { float w = lw, h = w / asp; if (h > lh) { h = lh; w = h * asp; } SL.tex = lt; SL.x = PAD; SL.y = y + lh - h; SL.w = w; SL.h = h; SL.a = la.v; SL.on = 1; } /* (drawn last, as the one logo that docks at the top: sticky_logo) */
-    else if (!wait) text_draw_wrapped(D.it.name, PAD, y + lh - 2 * 54, SB_W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, ALIGN_START, 54);
+    else if (!wait) text_draw_wrapped(show_name(), PAD, y + lh - 2 * 54, SB_W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, ALIGN_START, 54);
     gfx_opacity_pop(); y += lh + 16;
     tween_to(&ma, D.it.metaLine[0] || D.genres[0] ? 1 : 0, 0.35f, EASE_CSS_EASE); tween_tick(&ma, phDt); gfx_opacity_push(ma.v);
     if (D.it.metaLine[0]) meta_line_draw(&D.it, PAD, y, F_SMALL + 1, WHITE_A(215)); y += 36;
@@ -421,7 +433,7 @@ static void draw(void) { ph_fly_ready(&D.it);
   }
   y += 30; to_reviews(y + D.v.pos); y += reviews_draw(y);
   D.v.max = y + D.v.pos - (SB_H - INS_B - BAR_H) + 30;
-  if (SL.on) sticky_logo(); else { char tb[300]; snprintf(tb, sizeof tb, "\001%s", D.it.name); top_bar(tb, 1, D.v.pos - coverH + 220); } /* (the logo docks at the top; a title with no logo keeps its name on the top's pill) */ /* (scrolled, the name's pill in its poster's colour) */
+  if (SL.on) sticky_logo(); else { char tb[300]; snprintf(tb, sizeof tb, "\001%s", show_name()); top_bar(tb, 1, D.v.pos - coverH + 220); } /* (the logo docks at the top; a title with no logo keeps its name on the top's pill) */ /* (scrolled, the name's pill in its poster's colour) */
 }
 /* the title's logo stays: it scrolls with the page until its middle reaches the top's slot, then stays there, centred
    and smaller, on a pill of the bar's liquid glass (as the Library's name), the move tied to the scroll (back up: the
