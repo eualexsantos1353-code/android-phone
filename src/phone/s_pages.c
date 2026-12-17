@@ -26,7 +26,7 @@ static void lib_filter(int a, int b);
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
 static const char *LS_LB[4] = { "Recently added", "Recently watched", "A\xe2\x80\x93Z", "Newest" };
-typedef struct { Item it; double added, seen, spent; int year, cw, done; } LibIt;
+typedef struct { Item it; double added, seen, spent; int year, cw, done, act, fin; } LibIt; /* act: really watched some of it (not only added); fin: a film seen to its end */
 /* "Seu ano" (as FlickTrove): what this account saw this year, in the Library (All): titles and hours, the 52 weeks, and the year's goal */
 static struct { int films, titles, hours, goal, wk[52], wmax; } YR;
 static struct { LibIt *all; int nall; ItemList shown; unsigned lib; int filter, fi, counts[LNF]; Scroll v; Timer1 sw; int swDir; char lbl[LNF][64]; } L;
@@ -67,11 +67,12 @@ static void lib_build(void) {
     const char *vid = js_str(st, "video_id", ""); snprintf(it->videoId, sizeof it->videoId, "%s", *vid ? vid : it->id);
     o->year = atoi(js_str(x, "year", "")); if (!o->year) o->year = atoi(js_str(x, "releaseInfo", ""));
     o->added = iso_ms(cJSON_GetObjectItemCaseSensitive(x, "_ctime")); if (!o->added) o->added = iso_ms(cJSON_GetObjectItemCaseSensitive(x, "_mtime"));
-    o->seen = iso_ms(cJSON_GetObjectItemCaseSensitive(st, "lastWatched")); o->spent = js_num(st, "overallTimeWatched", 0);
-    CwInfo ci; o->cw = lib_cw_info(it, &ci) && ci.pct > 0.01f; if (o->cw) { it->progress = ci.pct; it->left = ci.leftMin; } o->done = lib_item_watched(it); }
+    o->seen = iso_ms(cJSON_GetObjectItemCaseSensitive(st, "lastWatched")); { double tw = js_num(st, "timeWatched", 0), ow = js_num(st, "overallTimeWatched", 0), off = js_num(st, "timeOffset", 0), dur = js_num(st, "duration", 0); int tws = (int)js_num(st, "timesWatched", 0), fw = (int)js_num(st, "flaggedWatched", 0);
+      o->spent = ow > tw ? ow : tw; if (o->spent < off) o->spent = off; o->act = tw > 0 || ow > 0 || off > 0 || tws > 0 || fw > 0; o->fin = tws > 0 || fw > 0 || (dur > 0 && off >= 0.9 * dur); }
+    CwInfo ci; o->cw = lib_cw_info(it, &ci) && ci.pct > 0.01f; if (o->cw) { it->progress = ci.pct; it->left = ci.leftMin; } o->done = lib_item_watched(it); if (o->done) { o->act = 1; o->fin = 1; } }
   { memset(&YR, 0, sizeof YR); time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm); int y = tm.tm_year; double nowMs = (double)now * 1000; double spent = 0;
-    for (int j = 0; j < L.nall; j++) { const LibIt *o = &L.all[j]; if (o->seen <= 0) continue; time_t s = (time_t)(o->seen / 1000); struct tm st; localtime_r(&s, &st);
-      if (st.tm_year == y) { YR.titles++; if (o->done && !strcmp(o->it.type, "movie")) YR.films++; spent += o->spent; }
+    for (int j = 0; j < L.nall; j++) { const LibIt *o = &L.all[j]; if (o->seen <= 0 || !o->act) continue; /* (only what was really watched: an added title has a date too) */ time_t s = (time_t)(o->seen / 1000); struct tm st; localtime_r(&s, &st);
+      if (st.tm_year == y) { YR.titles++; if (o->fin && !strcmp(o->it.type, "movie")) YR.films++; spent += o->spent; }
       int w = (int)((nowMs - o->seen) / (7 * 86400000.0)); if (w >= 0 && w < 52) { YR.wk[51 - w]++; if (YR.wk[51 - w] > YR.wmax) YR.wmax = YR.wk[51 - w]; } }
     YR.hours = (int)(spent / 3600000.0 + 0.5); YR.goal = atoi(store_get("yearGoal", "100")); if (YR.goal < 1) YR.goal = 100; }
   g_lsk = lib_sort_key(); qsort(L.all, L.nall, sizeof *L.all, lcmp);
@@ -107,7 +108,7 @@ static float year_card(float y) { /* Lumen (the prototype's diary): three tiles,
     text_draw(gt, x + 20, y + 20, F_BODY, 800, TXT, 0, 0, ALIGN_LEFT); char rt[64]; snprintf(rt, sizeof rt, "%s / %s", gn, gg); text_draw(rt, x + w - 20, y + 20, F_BODY, 800, TXT, 0, 0, ALIGN_RIGHT);
     float by = y + 20 + text_line_height(F_BODY) + 14, bw = w - 40, f = YR.goal ? fminf(1, (float)YR.films / YR.goal) : 0; gfx_rrect(x + 20, by, bw, 12, 6, WHITE_A(24)); if (f > 0) gfx_rrect(x + 20, by, fmaxf(12, bw * f), 12, 6, ACC2 | 0xff000000u);
     hit_act(x, y, w, ch, goal_act, 0, 0); y += ch + g; }
-  { int idx[3] = { -1, -1, -1 }; for (int j = 0; j < L.nall; j++) { if (L.all[j].seen <= 0) continue; for (int k = 0; k < 3; k++) { if (idx[k] < 0 || L.all[j].seen > L.all[idx[k]].seen) { for (int m = 2; m > k; m--) idx[m] = idx[m - 1]; idx[k] = j; break; } } }
+  { int idx[3] = { -1, -1, -1 }; for (int j = 0; j < L.nall; j++) { if (L.all[j].seen <= 0 || !L.all[j].act) continue; for (int k = 0; k < 3; k++) { if (idx[k] < 0 || L.all[j].seen > L.all[idx[k]].seen) { for (int m = 2; m > k; m--) idx[m] = idx[m - 1]; idx[k] = j; break; } } }
     if (idx[0] >= 0) { text_draw(T("Last watched"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 18;
       for (int k = 0; k < 3 && idx[k] >= 0; k++) { const LibIt *o = &L.all[idx[k]]; float rh = 108; gfx_rrect(x, y, w, rh, 22, WHITE_A(14));
         GLuint t = o->it.poster[0] ? img_get_shaped(o->it.poster, 60, 88, 10, 1) : 0; if (!t || !ph_picture(t, x + 12, y + 10, 60, 88, 10, WHITE_A(255))) ph_box(x + 12, y + 10, 60, 88, 10);
