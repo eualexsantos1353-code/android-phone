@@ -268,6 +268,8 @@ static void p_coll(void) {
     if (done) gfx_rrect(PAD, y, tw2, rh, 12, BLACK_A(70));
     float x2 = PAD + tw2 + 20, w3 = rw - tw2 - 20 - 64 - 70; char pn[12]; snprintf(pn, sizeof pn, "%d", i + 1);
     text_draw(T1("Part {n}", "n", pn), x2, y + 18, F_TINY + 1, 700, TXT3, 0.6f, w3, ALIGN_START);
+    if (i == first && seen > 0 && !done) { const char *nx = T("Up next"), *pl = T1("Part {n}", "n", pn); float fs = F_TINY, tw = text_width(nx, fs, 800, 0.4f), bh = text_line_height(fs) + 8, bx = x2 + text_width(pl, F_TINY + 1, 700, 0.6f) + 12, byy = y + 18 + (text_line_height(F_TINY + 1) - bh) / 2;
+      gfx_rrect(bx, byy, tw + 20, bh, bh / 2, ACC2 | 0xff000000u); text_draw(nx, bx + 10, byy + 4, fs, 800, BLACK_A(230), 0.4f, 0, ALIGN_LEFT); } /* Lumen (as FlickTrove's sagas): the next one to watch, marked */
     int nl = text_wrap_count(it->name, w3, 2, F_BODY, 700, 0); text_draw_wrapped(it->name, x2, y + 18 + text_line_height(F_TINY + 1) + 6, w3, 2, F_BODY, 700, done ? TXT2 : TXT, 0, ALIGN_START, text_line_height(F_BODY));
     if (it->metaLine[0]) text_draw(it->metaLine, x2, y + 18 + text_line_height(F_TINY + 1) + 10 + nl * text_line_height(F_BODY), F_SMALL, 500, TXT3, 0, w3, ALIGN_START);
     { CwInfo ci; memset(&ci, 0, sizeof ci); if (!done && lib_cw_info(it, &ci) && ci.pct > 0.01f && ci.pct < 0.97f) { /* partway: a slim line how far, and the time left beside it, at the foot of its words */
