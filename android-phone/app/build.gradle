@@ -15,11 +15,11 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'app.stremioorigin.phone'
+        applicationId 'app.lumen.phone' /* Lumen: instala ao lado do Origin oficial */
         minSdk 24
         targetSdk 35
-        versionCode 10202 /* x*10000 + y*100 + z: always above the last (the train: 1.2) */
-        versionName '1.2.2'
+        versionCode((System.getenv('LUMEN_CODE') ?: '10300') as Integer) /* x*10000 + y*100 + z: always above the last (the train: 1.2) */
+        versionName(System.getenv('LUMEN_VER') ?: '1.3.0')
     }
 
     compileOptions {
@@ -28,6 +28,12 @@ android {
     }
 
     signingConfigs {
+        debug { /* uma chave fixa no repositório: cada build instala por cima da anterior */
+            storeFile file('origin-debug.keystore')
+            storePassword 'android'
+            keyAlias 'origin'
+            keyPassword 'android'
+        }
         if (hasKeys) {
             release {
                 storeFile file(keyProps.getProperty('storeFile'))
