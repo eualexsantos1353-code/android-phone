@@ -26,6 +26,21 @@
 /* ---- streams ---- */
 #define MAXS 400
 static struct { Item it; char vid[SB_VID], ep[300]; Stream *s; int n; char grp[MAXS][96]; unsigned tok; int pending, count, done; Scroll v; char addons[12][96]; int na, only; int best; } S;
+/* Lumen: dublado primeiro (2 certo, 1 multi), depois 4K para baixo */
+static int has_word_low(const char *l, const char *w) { size_t n = strlen(w); for (const char *p = l; (p = strstr(p, w)); p++) { int a = p == l || !isalnum((unsigned char)p[-1]), b = !isalnum((unsigned char)p[n]); if (a && b) return 1; } return 0; }
+static int dub_score(const Stream *s) {
+  char t[1600]; snprintf(t, sizeof t, "%s %s %s %s", s->addon, s->name, s->title, s->filename); for (char *p = t; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;
+  if (strstr(t, "sem vers") || strstr(t, "sem dub") || strstr(t, "sem audio") || strstr(t, "sem \xc3\xa1udio") || strstr(t, "no pt-br") || strstr(t, "not dubbed") || strstr(t, "ainda n") || strstr(t, "me avise") || strstr(t, "quando sair")) return 0;
+  int dual = strstr(t, "dual") != NULL;
+  if (!dual && (strstr(t, "legendado") || has_word_low(t, "leg"))) return 0;
+  if (strstr(t, "dublad") || dual || strstr(t, "pt-br") || strstr(t, "ptbr") || strstr(t, "pt br") || strstr(t, "portugu") || strstr(t, "nacional") || strstr(t, "\xf0\x9f\x87\xa7\xf0\x9f\x87\xb7")) return 2;
+  return strstr(t, "multi") ? 1 : 0;
+}
+static int stream_key(const Stream *s) {
+  char info[1600]; best_stream_info(s, info, sizeof info); const char *r = best_res_of(info);
+  int res = !r ? 0 : !strcmp(r, "4K") ? 5 : !strcmp(r, "1440p") ? 4 : !strcmp(r, "1080p") ? 3 : !strcmp(r, "720p") ? 2 : !strcmp(r, "SD") ? 1 : 0;
+  return dub_score(s) * 10 + res;
+}
 static void part(StreamGroup *g, int gi, void *ud) { (void)gi; (void)ud; for (int i = 0; i < g->n && S.n < MAXS; i++) { S.s[S.n] = g->items[i]; snprintf(S.grp[S.n], 96, "%s", g->name); S.n++; } free(g->items); }
 static void done(int total, void *ud) { (void)total; (void)ud; S.done = 1; S.tok = 0; }
 static void ans(int pending, int count, void *ud) { (void)ud; S.pending = pending; S.count = count; }
@@ -101,6 +116,9 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   /* the tabs: every addon, with how many it found */
   int cnt[12] = { 0 }; for (int i = 0; i < S.n; i++) for (int k = 0; k < S.na; k++) if (!strcmp(S.s[i].addon, S.addons[k])) { cnt[k]++; break; }
   if (S.only < 0 || S.only >= S.na) { S.only = 0; if (S.best >= 0) for (int k = 0; k < S.na; k++) if (!strcmp(S.s[S.best].addon, S.addons[k])) S.only = k; } /* the best fit's addon first */
+  static int key[MAXS], keyed; if (stFresh || S.n < keyed) keyed = 0; for (; keyed < S.n; keyed++) key[keyed] = stream_key(&S.s[keyed]);
+  if (!stPicked) { int top = -1; for (int i = 0; i < S.n; i++) if (key[i] >= 10 && (top < 0 || key[i] > key[top])) top = i; /* a aba com o melhor dublado */
+    if (top >= 0) for (int k = 0; k < S.na; k++) if (!strcmp(S.s[top].addon, S.addons[k])) S.only = k; }
   if (!stPicked && !cnt[S.only]) for (int k = 0; k < S.na; k++) if (cnt[k]) { S.only = k; break; } /* never an empty tab while another has streams */
   float ty = y + 218, th = 64; static Scroll tv; static Tween tX, tW; static int lastTab = -1, dir = 1; static Tween listA;
   { float x0 = PAD - tv.pos, x = x0, ws[12], onX = 0, onW = 0; char l[12][120]; ph_drag(0, ty, SB_W, th, &tv, 0); scroll_tick(&tv); gfx_clip_push(0, ty - 4, SB_W, th + 8);
@@ -122,7 +140,8 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   int anyHere = 0; for (int i = 0; i < S.n && !anyHere; i++) anyHere = !strcmp(S.s[i].addon, want);
   { static Tween skA; static int lastOnly = -2; int wantSk = !anyHere && !S.done; if (stFresh || lastOnly != S.only) { tween_set(&skA, wantSk); lastOnly = S.only; } else { tween_to(&skA, wantSk, 0.3f, EASE_CSS_EASE); } tween_tick(&skA, phDt);
     if (skA.v > 0.01f) { gfx_opacity_push(skA.v); for (int q = 0; q < 3; q++) ph_box(PAD - 6, top + q * 124 - S.v.pos, cw + 12, 110, 22); gfx_opacity_pop(); } } /* the placeholders fade out under the cards as they come (never gone in one frame) */
-  for (int i = 0; i < S.n; i++) { Stream *s2 = &S.s[i]; if (strcmp(s2->addon, want)) continue; shown++;
+  static int order[MAXS]; int no = 0; for (int i = 0; i < S.n; i++) { if (strcmp(S.s[i].addon, want)) continue; int j = no++; while (j > 0 && key[order[j - 1]] < key[i]) { order[j] = order[j - 1]; j--; } order[j] = i; }
+  for (int oi = 0; oi < no; oi++) { int i = order[oi]; Stream *s2 = &S.s[i]; shown++;
     if (rowAt[i] == 0) rowAt[i] = stFresh || listA.v < 0.99f || a < 0.99f ? -1 : now + 0.05 * (newN < 8 ? newN++ : 8); /* a card that came while its list was in view: in after the one before it */
     float rk = rowAt[i] < 0 ? 1 : ease_apply(EASE_OUT, clampf((float)((now - rowAt[i]) / 0.34), 0, 1)); if (rk < 0.999f) { gfx_opacity_push(rk); gfx_offset_push(0, 26 * (1 - rk)); }
     StInfo si; st_info(s2, &si); float rx = PAD - 6, rw = cw + 12, iw = rw - 40 - 84; int best = i == S.best;

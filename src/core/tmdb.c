@@ -99,6 +99,15 @@ static int key_from_phone(const char *raw) {
   return 1;
 }
 
+static volatile int pasteRes, pasteBusy;
+static void *paste_worker(void *arg) { char *k = arg; pasteRes = key_from_phone(k) ? 1 : -1; free(k); pasteBusy = 0; return NULL; }
+void tmdb_key_paste(const char *raw) {
+  if (pasteBusy || !raw) return;
+  char *k = strdup(raw); if (!k) return; pasteBusy = 1; pthread_t th;
+  if (pthread_create(&th, NULL, paste_worker, k)) { free(k); pasteBusy = 0; pasteRes = -1; } else pthread_detach(th);
+}
+int tmdb_key_paste_result(void) { int r = pasteRes; pasteRes = 0; return r; }
+
 /* ---- the work queue ------------------------------------------------------------------------------ */
 enum { E_OK = 0, E_BADKEY, E_NET };
 typedef struct Job { struct Job *next; char type[8], id[16], lang[8], key[420]; int light, err; unsigned gen; Loc *v; int none; } Job;
