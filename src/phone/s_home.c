@@ -32,7 +32,7 @@ static Board B[2]; /* Home, Discover */
    every 5 s (and by the finger), dots under it */
 #define NFEAT 8
 #include <time.h>
-static struct { Item it[NFEAT]; int n, load, gotM, gotS; ItemList m, sr; Scroll s; int idx, dragged; double touchAt; Tween dotW[NFEAT]; } F;
+static struct { Item it[NFEAT]; int n, load, gotM, gotS; ItemList m, sr; Scroll s; int idx, dragged; double touchAt; Tween dotW[NFEAT]; int dayPick; } F; /* dayPick: the first is the pick of the day */
 /* the spotlight's picture kept while a page beside this one is shown (Settings, Library): swiped back to, it is there at
    once, never loaded again as it comes in (the pages' many posters would have pushed it out of the budget) */
 static char keepUrl[600]; static int keepW, keepH, keepFit = 1;
@@ -43,6 +43,11 @@ static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs
   while (F.n < NFEAT && any) { any = 0; for (int i = 0; i < b->n && F.n < NFEAT; i++) { HRow *r = &b->rows[i]; if (!r->got) continue; if (b->filter && strcmp(r->def.type, b->filter == 1 ? "series" : "movie")) continue; /* (Series or Movies chosen: only those) */
       while (at[i] < r->list.n && !feat_keep(&r->list.items[at[i]])) at[i]++;
       if (at[i] < r->list.n) { const Item *c = &r->list.items[at[i]++]; int dup = 0; for (int k = 0; k < F.n; k++) if (!strcmp(F.it[k].id, c->id)) dup = 1; if (!dup) F.it[F.n++] = *c; any = 1; } } }
+  /* Lumen (as FlickTrove): the first page is the pick of the day, one of your For you titles, the same all day */
+  { extern int ph_foryou_n(int); extern const Item *ph_foryou_item(int); int n = ph_foryou_n(b->filter); F.dayPick = 0;
+    if (n > 0) { int lim = n < 12 ? n : 12; time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); const Item *d = ph_foryou_item((tm.tm_yday * 7 + tm.tm_year) % lim);
+      if (d && feat_keep(d)) { int at = -1; for (int k = 0; k < F.n; k++) if (!strcmp(F.it[k].id, d->id)) at = k;
+        if (at < 0) { if (F.n == NFEAT) F.n--; at = F.n++; } for (int k = at; k > 0; k--) F.it[k] = F.it[k - 1]; F.it[0] = *d; F.dayPick = 1; } } }
   if (F.n) { F.touchAt = app_now(); for (int i = 0; i < NFEAT; i++) tween_set(&F.dotW[i], i == 0 ? 34 : 12); } }
 static void feat_act(int a, int b2) { if (b2 < 0 || b2 >= F.n) return; Item it = F.it[b2];
   if (a == 1) { DetailParams p; memset(&p, 0, sizeof p); p.it = it; p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); }
@@ -107,7 +112,7 @@ static float feat_draw(float y) {
     GLuint lt = logo && *logo ? img_get(logo, (int)lw, (int)lh, &asp) : 0;
     if (lt && asp > 0) { float w = lw, h = w / asp; if (h > lh) { h = lh; w = h * asp; } gfx_image(lt, wide ? cx : W / 2 - w / 2, ly + lh - h, w, h, 0, WHITE_A(255), 0, 0, 1, 1); }
     else if (!(logo && *logo) || img_failed(logo)) text_draw_wrapped(hname, cx, ly + lh - 108, wide ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
-    { char g[200]; const char *kind = !strcmp(hi->type, "series") ? T("Series") : T("Film"); snprintf(g, sizeof g, "%s  \xc2\xb7  %s", T("Trending now"), kind); const cJSON *gg; int k = 0; if (TL && TL->ngenres) { for (; k < TL->ngenres && k < 2; k++) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", TL->genres[k]); } } else cJSON_ArrayForEach(gg, js_arr(hm, "genres")) if (cJSON_IsString(gg) && k < 2) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", gg->valuestring); k++; }
+    { char g[200]; const char *kind = !strcmp(hi->type, "series") ? T("Series") : T("Film"); snprintf(g, sizeof g, "%s  \xc2\xb7  %s", i == 0 && F.dayPick ? T("Pick of the day") : T("Trending now"), kind); const cJSON *gg; int k = 0; if (TL && TL->ngenres) { for (; k < TL->ngenres && k < 2; k++) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", TL->genres[k]); } } else cJSON_ArrayForEach(gg, js_arr(hm, "genres")) if (cJSON_IsString(gg) && k < 2) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", gg->valuestring); k++; }
       { const char *rt = js_str(hm, "imdbRating", ""); if (*rt) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  IMDb %s", rt); } }
       text_draw(g, cx, ly + lh + 14, tab ? F_SMALL + 3 : F_SMALL, 600, WHITE_A(205), 0.2f, tw0, al0); }
     { const char *d = TL && TL->overview && *TL->overview ? TL->overview : js_str(hm, "description", hi->description); if (d && *d) { if (tab) text_draw_wrapped(d, cx, ly + lh + 14 + 34 + 12, tw0 - 20, 3, F_BODY - 1, 400, WHITE_A(210), 0, al0, 34); else text_draw_wrapped(d, cx, ly + lh + 60, tw0 - 20, 3, F_SMALL + 1, 400, WHITE_A(200), 0, al0, 32); } } /* its story, under it */
