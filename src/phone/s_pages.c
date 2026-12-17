@@ -29,6 +29,30 @@ static const char *LS_LB[4] = { "Recently added", "Recently watched", "A\xe2\x80
 typedef struct { Item it; double added, seen, spent; int year, cw, done, act, fin; } LibIt; /* act: really watched some of it (not only added); fin: a film seen to its end */
 /* "Seu ano" (as FlickTrove): what this account saw this year, in the Library (All): titles and hours, the 52 weeks, and the year's goal */
 static struct { int films, titles, hours, goal, wk[52], wmax; } YR;
+/* Lumen: with Trakt connected the year comes from its history (every film and episode, with the day it was seen), not
+   from the library (which keeps only where each title stopped); live channels are never in it */
+#include "core/scrobble.h"
+#define THN 3
+static struct { int on, pend, page, films, eps, mins, wk[52], wmax, nlast; double askedAt; char seen[256][16]; int nseen; char lastName[THN][160], lastId[THN][16]; double lastAt[THN]; int titles; } TH;
+static int thNew;
+static double th_time(const char *iso) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(iso, "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) < 6) return 0; tm.tm_year -= 1900; tm.tm_mon -= 1; return (double)timegm(&tm) * 1000; }
+static int th_seen_add(const char *k) { for (int i = 0; i < TH.nseen; i++) if (!strcmp(TH.seen[i], k)) return 0; if (TH.nseen < 256) snprintf(TH.seen[TH.nseen++], 16, "%s", k); return 1; }
+static void th_ask(void);
+static void th_got(int st, const unsigned char *b, size_t len, void *ud) { (void)len; (void)ud; TH.pend = 0; cJSON *j = st == 200 ? cJSON_Parse((const char *)b) : NULL; if (!cJSON_IsArray(j)) { cJSON_Delete(j); if (TH.page == 1) TH.on = 0; return; }
+  time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); int yr = tn.tm_year; double nowMs = (double)now * 1000; int n = 0; const cJSON *e;
+  cJSON_ArrayForEach(e, j) { n++; double at = th_time(js_str(e, "watched_at", "")); if (at <= 0) continue; const char *ty = js_str(e, "type", ""); int mv = !strcmp(ty, "movie");
+    const cJSON *m = js_obj(e, mv ? "movie" : "episode"), *sh = js_obj(e, "show"); const char *imdb = js_str(js_obj(mv ? m : sh, "ids"), "imdb", "");
+    int w = (int)((nowMs - at) / (7 * 86400000.0)); if (w >= 0 && w < 52) { TH.wk[51 - w]++; if (TH.wk[51 - w] > TH.wmax) TH.wmax = TH.wk[51 - w]; }
+    time_t s = (time_t)(at / 1000); struct tm ts; localtime_r(&s, &ts); if (ts.tm_year != yr) continue;
+    if (mv) TH.films++; else TH.eps++; TH.mins += (int)js_num(m, "runtime", mv ? 110 : 40); if (*imdb && th_seen_add(imdb)) TH.titles++;
+    if (TH.nlast < THN && *imdb) { int dup = 0; for (int k = 0; k < TH.nlast; k++) if (!strcmp(TH.lastId[k], imdb)) dup = 1;
+      if (!dup) { snprintf(TH.lastId[TH.nlast], 16, "%s", imdb); snprintf(TH.lastName[TH.nlast], 160, "%s", js_str(mv ? m : sh, "title", "")); TH.lastAt[TH.nlast++] = at; } } }
+  cJSON_Delete(j);
+  if (n >= 500 && TH.page < 6) { TH.page++; th_ask(); return; } /* (more pages: up to 3000 entries a year) */
+  TH.on = 1; thNew = 1; /* (shown at once: the Library is built again with these) */ }
+static void th_ask(void) { char p[200], a[32]; time_t t = time(NULL) - 364 * 86400; struct tm tm; gmtime_r(&t, &tm); strftime(a, sizeof a, "%Y-%m-%dT00:00:00.000Z", &tm);
+  if (TH.page <= 1) { int g = TH.on; memset(&TH, 0, sizeof TH); TH.on = g; TH.page = 1; }
+  snprintf(p, sizeof p, "/sync/history?start_at=%s&extended=full&limit=500&page=%d", a, TH.page); TH.pend = scrobble_get(p, th_got, NULL) ? 1 : 0; TH.askedAt = app_now(); }
 static struct { LibIt *all; int nall; ItemList shown; unsigned lib; int filter, fi, counts[LNF]; Scroll v; Timer1 sw; int swDir; char lbl[LNF][64]; } L;
 static double iso_ms(const cJSON *v) {
   if (cJSON_IsNumber(v)) return v->valuedouble;
@@ -71,10 +95,12 @@ static void lib_build(void) {
       o->spent = ow > tw ? ow : tw; if (o->spent < off) o->spent = off; o->act = tw > 0 || ow > 0 || off > 0 || tws > 0 || fw > 0; o->fin = tws > 0 || fw > 0 || (dur > 0 && off >= 0.9 * dur); }
     CwInfo ci; o->cw = lib_cw_info(it, &ci) && ci.pct > 0.01f; if (o->cw) { it->progress = ci.pct; it->left = ci.leftMin; } o->done = lib_item_watched(it); if (o->done) { o->act = 1; o->fin = 1; } }
   { memset(&YR, 0, sizeof YR); time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm); int y = tm.tm_year; double nowMs = (double)now * 1000; double spent = 0;
-    for (int j = 0; j < L.nall; j++) { const LibIt *o = &L.all[j]; if (o->seen <= 0 || !o->act) continue; /* (only what was really watched: an added title has a date too) */ time_t s = (time_t)(o->seen / 1000); struct tm st; localtime_r(&s, &st);
+    for (int j = 0; j < L.nall; j++) { const LibIt *o = &L.all[j]; if (o->seen <= 0 || !o->act || strncmp(o->it.id, "tt", 2)) continue; /* (only what was really watched, films and series: an added title has a date too, a channel is no title) */ time_t s = (time_t)(o->seen / 1000); struct tm st; localtime_r(&s, &st);
       if (st.tm_year == y) { YR.titles++; if (o->fin && !strcmp(o->it.type, "movie")) YR.films++; spent += o->spent; }
       int w = (int)((nowMs - o->seen) / (7 * 86400000.0)); if (w >= 0 && w < 52) { YR.wk[51 - w]++; if (YR.wk[51 - w] > YR.wmax) YR.wmax = YR.wk[51 - w]; } }
-    YR.hours = (int)(spent / 3600000.0 + 0.5); YR.goal = atoi(store_get("yearGoal", "100")); if (YR.goal < 1) YR.goal = 100; }
+    YR.hours = (int)(spent / 3600000.0 + 0.5); YR.goal = atoi(store_get("yearGoal", "100")); if (YR.goal < 1) YR.goal = 100;
+    if (scrobble_state() == TRAKT_LINKED && !TH.pend && (!TH.askedAt || app_now() - TH.askedAt > 1800)) th_ask();
+    if (TH.on) { YR.films = TH.films; YR.titles = TH.titles; YR.hours = (TH.mins + 30) / 60; memcpy(YR.wk, TH.wk, sizeof YR.wk); YR.wmax = TH.wmax; } }
   g_lsk = lib_sort_key(); qsort(L.all, L.nall, sizeof *L.all, lcmp);
   for (int f = 0; f < LNF; f++) { L.counts[f] = 0; for (int j = 0; j < L.nall; j++) if (lpass(&L.all[j], f)) L.counts[f]++; }
   itemlist_clear(&L.shown); L.shown.items = calloc(L.nall ? L.nall : 1, sizeof(Item)); L.shown.n = 0;
@@ -109,6 +135,11 @@ static float year_card(float y) { /* Lumen (the prototype's diary): three tiles,
     float by = y + 20 + text_line_height(F_BODY) + 14, bw = w - 40, f = YR.goal ? fminf(1, (float)YR.films / YR.goal) : 0; gfx_rrect(x + 20, by, bw, 12, 6, WHITE_A(24)); if (f > 0) gfx_rrect(x + 20, by, fmaxf(12, bw * f), 12, 6, ACC2 | 0xff000000u);
     hit_act(x, y, w, ch, goal_act, 0, 0); y += ch + g; }
   { int idx[3] = { -1, -1, -1 }; for (int j = 0; j < L.nall; j++) { if (L.all[j].seen <= 0 || !L.all[j].act) continue; for (int k = 0; k < 3; k++) { if (idx[k] < 0 || L.all[j].seen > L.all[idx[k]].seen) { for (int m = 2; m > k; m--) idx[m] = idx[m - 1]; idx[k] = j; break; } } }
+    if (TH.on && TH.nlast) { text_draw(T("Last watched"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 18;
+      for (int k = 0; k < TH.nlast; k++) { float rh = 108; gfx_rrect(x, y, w, rh, 22, WHITE_A(14)); const char *pst = ""; for (int j = 0; j < L.nall; j++) if (!strcmp(L.all[j].it.id, TH.lastId[k])) { pst = L.all[j].it.poster; break; }
+        if (!*pst) { const cJSON *mm = sb_meta_cached("movie", TH.lastId[k]); if (!mm) mm = sb_meta_cached("series", TH.lastId[k]); pst = js_str(mm, "poster", ""); }
+        GLuint t = *pst ? img_get_shaped(pst, 60, 88, 10, 1) : 0; if (!t || !ph_picture(t, x + 12, y + 10, 60, 88, 10, WHITE_A(255))) ph_box(x + 12, y + 10, 60, 88, 10);
+        char ag[48]; text_draw(TH.lastName[k], x + 90, y + 26, F_BODY, 700, TXT, 0, w - 110, ALIGN_LEFT); text_draw(ago_txt(TH.lastAt[k], ag, sizeof ag), x + 90, y + 26 + text_line_height(F_BODY) + 2, F_SMALL, 500, TXT2, 0, 0, ALIGN_LEFT); y += rh + 12; } y += g; idx[0] = -1; }
     if (idx[0] >= 0) { text_draw(T("Last watched"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 18;
       for (int k = 0; k < 3 && idx[k] >= 0; k++) { const LibIt *o = &L.all[idx[k]]; float rh = 108; gfx_rrect(x, y, w, rh, 22, WHITE_A(14));
         GLuint t = o->it.poster[0] ? img_get_shaped(o->it.poster, 60, 88, 10, 1) : 0; if (!t || !ph_picture(t, x + 12, y + 10, 60, 88, 10, WHITE_A(255))) ph_box(x + 12, y + 10, 60, 88, 10);
@@ -117,6 +148,7 @@ static float year_card(float y) { /* Lumen (the prototype's diary): three tiles,
   text_draw(T("Your list"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 22;
   return y - y0; }
 static void lib_draw(void) {
+  if (thNew) { thNew = 0; lib_build(); }
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v);
   float y = INS_T + 200 - L.v.pos; /* (under the header) */
