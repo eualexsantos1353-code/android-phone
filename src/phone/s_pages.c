@@ -26,7 +26,9 @@ static void lib_filter(int a, int b);
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
 static const char *LS_LB[4] = { "Recently added", "Recently watched", "A\xe2\x80\x93Z", "Newest" };
-typedef struct { Item it; double added, seen; int year, cw, done; } LibIt;
+typedef struct { Item it; double added, seen, spent; int year, cw, done; } LibIt;
+/* "Seu ano" (as FlickTrove): what this account saw this year, in the Library (All): titles and hours, the 52 weeks, and the year's goal */
+static struct { int films, titles, hours, goal, wk[52], wmax; } YR;
 static struct { LibIt *all; int nall; ItemList shown; unsigned lib; int filter, fi, counts[LNF]; Scroll v; Timer1 sw; int swDir; char lbl[LNF][64]; } L;
 static double iso_ms(const cJSON *v) {
   if (cJSON_IsNumber(v)) return v->valuedouble;
@@ -65,8 +67,13 @@ static void lib_build(void) {
     const char *vid = js_str(st, "video_id", ""); snprintf(it->videoId, sizeof it->videoId, "%s", *vid ? vid : it->id);
     o->year = atoi(js_str(x, "year", "")); if (!o->year) o->year = atoi(js_str(x, "releaseInfo", ""));
     o->added = iso_ms(cJSON_GetObjectItemCaseSensitive(x, "_ctime")); if (!o->added) o->added = iso_ms(cJSON_GetObjectItemCaseSensitive(x, "_mtime"));
-    o->seen = iso_ms(cJSON_GetObjectItemCaseSensitive(st, "lastWatched"));
+    o->seen = iso_ms(cJSON_GetObjectItemCaseSensitive(st, "lastWatched")); o->spent = js_num(st, "overallTimeWatched", 0);
     CwInfo ci; o->cw = lib_cw_info(it, &ci) && ci.pct > 0.01f; if (o->cw) { it->progress = ci.pct; it->left = ci.leftMin; } o->done = lib_item_watched(it); }
+  { memset(&YR, 0, sizeof YR); time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm); int y = tm.tm_year; double nowMs = (double)now * 1000; double spent = 0;
+    for (int j = 0; j < L.nall; j++) { const LibIt *o = &L.all[j]; if (o->seen <= 0) continue; time_t s = (time_t)(o->seen / 1000); struct tm st; localtime_r(&s, &st);
+      if (st.tm_year == y) { YR.titles++; if (o->done && !strcmp(o->it.type, "movie")) YR.films++; spent += o->spent; }
+      int w = (int)((nowMs - o->seen) / (7 * 86400000.0)); if (w >= 0 && w < 52) { YR.wk[51 - w]++; if (YR.wk[51 - w] > YR.wmax) YR.wmax = YR.wk[51 - w]; } }
+    YR.hours = (int)(spent / 3600000.0 + 0.5); YR.goal = atoi(store_get("yearGoal", "100")); if (YR.goal < 1) YR.goal = 100; }
   g_lsk = lib_sort_key(); qsort(L.all, L.nall, sizeof *L.all, lcmp);
   for (int f = 0; f < LNF; f++) { L.counts[f] = 0; for (int j = 0; j < L.nall; j++) if (lpass(&L.all[j], f)) L.counts[f]++; }
   itemlist_clear(&L.shown); L.shown.items = calloc(L.nall ? L.nall : 1, sizeof(Item)); L.shown.n = 0;
@@ -80,6 +87,21 @@ static void sort_act(int a, int b) { (void)a; (void)b; const char *o[4]; for (in
 static void lib_focus(int a, int i) { (void)a; L.fi = i; if (i >= 0 && i < L.shown.n) { accent_tint_fetch(L.shown.items[i].id, L.shown.items[i].poster, L.shown.items[i].logo); ph_logo_ahead(&L.shown.items[i]); } }
 static void lib_enter(const void *p) { (void)p; bg_clear(); extern int app_entered_by_swipe; if (!app_entered_by_swipe || !L.all || L.lib != lib_version()) lib_build(); L.sw.on = 0; } /* (swiped to: already built and on screen as it is) */
 static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version()) lib_build(); else if (L.all) lib_colls(); }
+static void goal_pick(int i) { static const int G[] = { 25, 50, 100, 150, 200, 365 }; if (i < 0 || i > 5) return; char v[8]; snprintf(v, sizeof v, "%d", G[i]); store_set("yearGoal", v); YR.goal = G[i]; }
+static void goal_act(int a, int b) { (void)a; (void)b; const char *o[6] = { "25", "50", "100", "150", "200", "365" }; int cur = YR.goal == 25 ? 0 : YR.goal == 50 ? 1 : YR.goal == 150 ? 3 : YR.goal == 200 ? 4 : YR.goal == 365 ? 5 : 2; choices_open(T("Films this year"), o, 6, cur, goal_pick); }
+static float year_card(float y) { /* the year: three numbers, the 52 weeks (one square a week, brighter for more), the goal's bar (a tap changes the goal) */
+  float x = PAD, w = SB_W - 2 * PAD, h = 330; gfx_rrect(x, y, w, h, 34, WHITE_A(14)); gfx_ring(x, y, w, h, 34, 1, WHITE_A(26));
+  char yr[16]; { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); snprintf(yr, sizeof yr, "%d", tm.tm_year + 1900); }
+  char ttl[64]; snprintf(ttl, sizeof ttl, "%s %s", T("Your year"), yr); text_draw(ttl, x + 26, y + 22, F_BODY + 4, 800, TXT, 0, 0, ALIGN_LEFT);
+  const char *lb[3] = { T("films"), T("titles"), T("hours") }; int v[3] = { YR.films, YR.titles, YR.hours };
+  for (int i = 0; i < 3; i++) { float cx = x + 26 + i * (w - 52) / 3.0f; char n[16]; snprintf(n, sizeof n, "%d", v[i]); text_draw(n, cx, y + 70, F_H1, 900, TXT, -0.5f, 0, ALIGN_LEFT); text_draw(lb[i], cx, y + 70 + text_line_height(F_H1), F_SMALL, 600, TXT2, 0, 0, ALIGN_LEFT); }
+  float gy = y + 168, cw = (w - 52) / 26.0f; for (int i = 0; i < 52; i++) { int c = i % 26, r = i / 26; float a = YR.wmax ? (float)YR.wk[i] / YR.wmax : 0;
+    gfx_rrect(x + 26 + c * cw + 2, gy + r * (cw) + 2, cw - 4, cw - 4, 4, YR.wk[i] ? col_alpha(ACC2, 0.3f + 0.7f * a) : WHITE_A(18)); }
+  float by = gy + 2 * cw + 18; char g[64]; char gn[16], gt[16]; snprintf(gn, sizeof gn, "%d", YR.films); snprintf(gt, sizeof gt, "%d", YR.goal);
+  snprintf(g, sizeof g, "%s %s / %s", T("Goal:"), gn, gt); text_draw(g, x + 26, by, F_SMALL, 700, TXT, 0, 0, ALIGN_LEFT);
+  float bw = w - 52, f = YR.goal ? fminf(1, (float)YR.films / YR.goal) : 0; gfx_rrect(x + 26, by + 34, bw, 10, 5, WHITE_A(24)); if (f > 0) gfx_rrect(x + 26, by + 34, bw * f, 10, 5, ACC2);
+  hit_act(x, by - 10, w, 60, goal_act, 0, 0);
+  return h + 24; }
 static void lib_draw(void) {
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v);
@@ -88,7 +110,7 @@ static void lib_draw(void) {
   if (0) {}
   else if (!sb_signed_in()) text_draw_wrapped(T("Sign in to keep your Library and where you stopped, the same as on your TV."), PAD, y + 20, SB_W - 2 * PAD, 4, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
   else if (!L.shown.n) text_draw_wrapped(L.nall ? T("Nothing here yet. Try another filter") : T("Your library is empty."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
-  else y += poster_grid(&L.shown, y, lib_focus, 0, L.fi);
+  else { if (L.filter == 0 && YR.titles) y += year_card(y); y += poster_grid(&L.shown, y, lib_focus, 0, L.fi); }
   gfx_offset_pop(); gfx_opacity_pop();
   L.v.max = y + L.v.pos - (SB_H - INS_B - BAR_H - ctx_room()) + 30;
   /* the header: the name large in the middle, under it a pill with how many and the order (a tap changes the order);
