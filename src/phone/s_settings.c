@@ -246,6 +246,9 @@ static void logs_act(int a, int b) { (void)a; (void)b; LG.state = 2; LG.out[0] =
 static void tmdb_paste_act(int a, int b) { (void)a; (void)b; char *c = SDL_GetClipboardText();
   if (!c || !*c) toast("Copie a chave do TMDB primeiro", 2400, NULL); else { tmdb_key_paste(c); toast("Conferindo a chave\xe2\x80\xa6", 1500, NULL); }
   SDL_free(c); }
+static void trakt_paste_act(int a, int b) { (void)a; (void)b; char *c = SDL_GetClipboardText();
+  if (!c || !*c) toast("Copie o Client ID do Trakt primeiro", 2400, NULL); else { trakt_key_paste(c); toast("Conferindo no Trakt\xe2\x80\xa6", 1500, NULL); }
+  if (c) SDL_free(c); }
 static void tmdb_act(int a, int b) { (void)a; (void)b; tmdb_key_clear(); toast(T("Titles and descriptions in English"), 2000, NULL); }
 static void lang_pick(int i) { if (i < 0 || i >= i18n_lang_count() + 1) return; store_set("uiLang", i == 0 ? "auto" : i18n_lang_code(i - 1)); store_flush(); toast(T("The app restarts in the new language"), 2000, NULL); i18n_init(plat_asset_dir(), store_get("uiLang", "auto")); text_set_rtl(i18n_rtl()); }
 static void lang_row(int i, int b) { (void)b; const char *cur = store_get("uiLang", "auto"); const char *code = i ? i18n_lang_code(i - 1) : "auto"; if (strcmp(cur, code)) lang_pick(i); }
@@ -576,7 +579,10 @@ static int sbGo; /* (defined with the swipe back below) */
 static void tk_off(int a, int b) { (void)a; (void)b; if (tkLinking) { scrobble_link_cancel(); tkLinking = 0; sbGo = 1; return; } /* (cancelled: back to Settings, as it came) */ scrobble_unlink(); board_invalidate(); toast(T("Trakt is disconnected"), 2000, NULL); }
 static float trakt_page(float y) { int st = scrobble_state();
   if (tkLinking == 2) { int r = scrobble_link_poll(); if (r == 1) { tkLinking = 0; traktrows_forget(); tw_forget(); board_invalidate(); pplat_haptic_k(HK_POP, 1); } /* (connected: Trakt's rows on Home, never another account's kept copy first) */ else if (r < 0) { tkLinking = 0; toast(scrobble_link_error(), 3000, NULL); } }
-  if (!trakt_client_id()[0]) { grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), T("Connect Trakt"), NULL, NULL, 0); return grp_end(); }
+  { int r = trakt_key_paste_result(); if (r) toast(r > 0 ? "Client ID guardado: agora conecte" : "O Trakt n\xc3\xa3o aceitou esse Client ID", 2600, NULL); }
+  if (!trakt_client_id()[0]) { /* Lumen celular: no id built in: the person's own, pasted (trakt.tv › Settings › Your API Apps › Client ID) */
+    grp(y, 2); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), "Colar Client ID do Trakt", "Copie em trakt.tv/oauth/applications e toque aqui", trakt_paste_act, 0); y += RH;
+    act_row(y, NULL, 0, "Onde pegar", "trakt.tv \xe2\x80\xba Settings \xe2\x80\xba Your API Apps \xe2\x80\xba seu app \xe2\x80\xba Client ID", NULL, 0); y += RH; return grp_end(); }
   if (tkLinking) { /* the code, big, and Trakt's page with it */
     float h = 300; grp_h(y, h); const char *code = tkLinking == 2 ? scrobble_link_code() : "";
     if (code[0]) text_draw(code, SB_W / 2, y + 60, F_H1 + 16, 900, TXT, 4, 0, ALIGN_CENTER); else spinner(SB_W / 2, y + 90, 18);

@@ -7,6 +7,8 @@
 void trakt_init(void);                 /* after store_init; otherwise done on first use */
 int  trakt_has_key(void);           /* the built-in id or the user's */
 int  trakt_builtin(void);           /* this build carries the app's own id: nobody needs to add one */
+void trakt_key_paste(const char *raw);  /* Lumen celular: a Client ID pasted in the app, tried then kept */
+int  trakt_key_paste_result(void);      /* 1 kept, -1 refused, 0 nothing new */
 void trakt_key_clear(void);            /* "Remove the Trakt id" */
 unsigned trakt_generation(void);
 const char *trakt_client_id(void);     /* the id in use: the user's own, else the app's; "" with neither */       /* bumps when the id comes or goes: what was fetched without it is asked again */

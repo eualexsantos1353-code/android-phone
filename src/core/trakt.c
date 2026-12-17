@@ -30,6 +30,12 @@ static int key_from_phone(const char *raw) {
   pthread_mutex_lock(&mu); snprintf(phoneKey, sizeof phoneKey, "%s", k); phoneKeyGen++; pthread_mutex_unlock(&mu);
   return 1;
 }
+/* Lumen celular: the person's own Trakt Client ID pasted in the app (copied from trakt.tv/oauth/applications): tried,
+   then kept as from the phone page; the answer read once by the page (1 kept, -1 refused) */
+static char pasteBuf[160]; static volatile int pasteRes;
+static void *paste_thr(void *a) { (void)a; pasteRes = key_from_phone(pasteBuf) ? 1 : -1; return NULL; }
+void trakt_key_paste(const char *raw) { if (!inited) trakt_init(); snprintf(pasteBuf, sizeof pasteBuf, "%s", raw ? raw : ""); pasteRes = 0; pthread_t t; if (pthread_create(&t, NULL, paste_thr, NULL) == 0) pthread_detach(t); else pasteRes = -1; }
+int trakt_key_paste_result(void) { int r = pasteRes; if (r) pasteRes = 0; return r; }
 static void drain(void) { /* an id that came from the phone since the last look */
   if (!inited) trakt_init();
   pthread_mutex_lock(&mu); int kg = phoneKeyGen != seenKeyGen; if (kg) { seenKeyGen = phoneKeyGen; snprintf(key, sizeof key, "%s", phoneKey); } pthread_mutex_unlock(&mu);
