@@ -89,19 +89,32 @@ static void lib_enter(const void *p) { (void)p; bg_clear(); extern int app_enter
 static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version()) lib_build(); else if (L.all) lib_colls(); }
 static void goal_pick(int i) { static const int G[] = { 25, 50, 100, 150, 200, 365 }; if (i < 0 || i > 5) return; char v[8]; snprintf(v, sizeof v, "%d", G[i]); store_set("yearGoal", v); YR.goal = G[i]; }
 static void goal_act(int a, int b) { (void)a; (void)b; const char *o[6] = { "25", "50", "100", "150", "200", "365" }; int cur = YR.goal == 25 ? 0 : YR.goal == 50 ? 1 : YR.goal == 150 ? 3 : YR.goal == 200 ? 4 : YR.goal == 365 ? 5 : 2; choices_open(T("Films this year"), o, 6, cur, goal_pick); }
-static float year_card(float y) { /* the year: three numbers, the 52 weeks (one square a week, brighter for more), the goal's bar (a tap changes the goal) */
-  float x = PAD, w = SB_W - 2 * PAD, h = 330; gfx_rrect(x, y, w, h, 34, WHITE_A(14)); gfx_ring(x, y, w, h, 34, 1, WHITE_A(26));
+static const char *ago_txt(double ms, char *o, size_t n) { double d = ((double)time(NULL) * 1000 - ms) / 86400000.0; if (d < 1) snprintf(o, n, "%s", T("today")); else if (d < 2) snprintf(o, n, "%s", T("yesterday")); else { char k[16]; snprintf(k, sizeof k, "%d", (int)d); snprintf(o, n, "%s", T1("{n} days ago", "n", k)); } return o; }
+static float year_card(float y) { /* Lumen (the prototype's diary): three tiles, the 52 weeks, the year's goal (a tap changes it), the last watched */
+  float x = PAD, w = SB_W - 2 * PAD, y0 = y, g = 16;
   char yr[16]; { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); snprintf(yr, sizeof yr, "%d", tm.tm_year + 1900); }
-  char ttl[64]; snprintf(ttl, sizeof ttl, "%s %s", T("Your year"), yr); text_draw(ttl, x + 26, y + 22, F_BODY + 4, 800, TXT, 0, 0, ALIGN_LEFT);
-  const char *lb[3] = { T("films"), T("titles"), T("hours") }; int v[3] = { YR.films, YR.titles, YR.hours };
-  for (int i = 0; i < 3; i++) { float cx = x + 26 + i * (w - 52) / 3.0f; char n[16]; snprintf(n, sizeof n, "%d", v[i]); text_draw(n, cx, y + 70, F_H1, 900, TXT, -0.5f, 0, ALIGN_LEFT); text_draw(lb[i], cx, y + 70 + text_line_height(F_H1), F_SMALL, 600, TXT2, 0, 0, ALIGN_LEFT); }
-  float gy = y + 168, cw = (w - 52) / 26.0f; for (int i = 0; i < 52; i++) { int c = i % 26, r = i / 26; float a = YR.wmax ? (float)YR.wk[i] / YR.wmax : 0;
-    gfx_rrect(x + 26 + c * cw + 2, gy + r * (cw) + 2, cw - 4, cw - 4, 4, YR.wk[i] ? col_alpha(ACC2, 0.3f + 0.7f * a) : WHITE_A(18)); }
-  float by = gy + 2 * cw + 18; char g[64]; char gn[16], gt[16]; snprintf(gn, sizeof gn, "%d", YR.films); snprintf(gt, sizeof gt, "%d", YR.goal);
-  snprintf(g, sizeof g, "%s %s / %s", T("Goal:"), gn, gt); text_draw(g, x + 26, by, F_SMALL, 700, TXT, 0, 0, ALIGN_LEFT);
-  float bw = w - 52, f = YR.goal ? fminf(1, (float)YR.films / YR.goal) : 0; gfx_rrect(x + 26, by + 34, bw, 10, 5, WHITE_A(24)); if (f > 0) gfx_rrect(x + 26, by + 34, bw * f, 10, 5, ACC2);
-  hit_act(x, by - 10, w, 60, goal_act, 0, 0);
-  return h + 24; }
+  char ttl[64]; snprintf(ttl, sizeof ttl, "%s %s", T("Your year"), yr); text_draw(ttl, x, y, F_H2 - 6, 800, TXT, -0.3f, 0, ALIGN_LEFT); y += text_line_height(F_H2 - 6) + 14;
+  const char *lb[3] = { T("films"), T("titles"), T("hours") }; int v[3] = { YR.films, YR.titles, YR.hours }; float tw = (w - 2 * g) / 3, th = 118;
+  for (int i = 0; i < 3; i++) { float tx = x + i * (tw + g); char n[16]; snprintf(n, sizeof n, "%d", v[i]); gfx_rrect(tx, y, tw, th, 26, WHITE_A(14));
+    text_draw(n, tx + 20, y + 18, F_H1, 900, TXT, -0.5f, 0, ALIGN_LEFT); text_draw(lb[i], tx + 20, y + 18 + text_line_height(F_H1), F_SMALL, 600, TXT2, 0, 0, ALIGN_LEFT); }
+  y += th + g;
+  { float ch = 0, cw = (w - 40) / 26.0f; ch = 20 + text_line_height(F_BODY) + 12 + 2 * cw + 20; gfx_rrect(x, y, w, ch, 26, WHITE_A(14));
+    text_draw(T("52 weeks"), x + 20, y + 20, F_BODY, 800, TXT, 0, 0, ALIGN_LEFT); float gy = y + 20 + text_line_height(F_BODY) + 12;
+    for (int i = 0; i < 52; i++) { int c = i % 26, r = i / 26; float a = YR.wmax ? (float)YR.wk[i] / YR.wmax : 0; gfx_rrect(x + 20 + c * cw + 2, gy + r * cw + 2, cw - 4, cw - 4, 4, YR.wk[i] ? col_alpha(ACC2 | 0xff000000u, 0.3f + 0.7f * a) : WHITE_A(18)); }
+    y += ch + g; }
+  { float ch = 20 + text_line_height(F_BODY) + 14 + 12 + 20; gfx_rrect(x, y, w, ch, 26, col_alpha(ACC | 0xff000000u, 0.16f)); gfx_ring(x, y, w, ch, 26, 1, col_alpha(ACC2 | 0xff000000u, 0.35f));
+    char gt[64], gn[16], gg[16]; snprintf(gn, sizeof gn, "%d", YR.films); snprintf(gg, sizeof gg, "%d", YR.goal); snprintf(gt, sizeof gt, "%s %s", T("Challenge"), yr);
+    text_draw(gt, x + 20, y + 20, F_BODY, 800, TXT, 0, 0, ALIGN_LEFT); char rt[64]; snprintf(rt, sizeof rt, "%s / %s", gn, gg); text_draw(rt, x + w - 20, y + 20, F_BODY, 800, TXT, 0, 0, ALIGN_RIGHT);
+    float by = y + 20 + text_line_height(F_BODY) + 14, bw = w - 40, f = YR.goal ? fminf(1, (float)YR.films / YR.goal) : 0; gfx_rrect(x + 20, by, bw, 12, 6, WHITE_A(24)); if (f > 0) gfx_rrect(x + 20, by, fmaxf(12, bw * f), 12, 6, ACC2 | 0xff000000u);
+    hit_act(x, y, w, ch, goal_act, 0, 0); y += ch + g; }
+  { int idx[3] = { -1, -1, -1 }; for (int j = 0; j < L.nall; j++) { if (L.all[j].seen <= 0) continue; for (int k = 0; k < 3; k++) { if (idx[k] < 0 || L.all[j].seen > L.all[idx[k]].seen) { for (int m = 2; m > k; m--) idx[m] = idx[m - 1]; idx[k] = j; break; } } }
+    if (idx[0] >= 0) { text_draw(T("Last watched"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 18;
+      for (int k = 0; k < 3 && idx[k] >= 0; k++) { const LibIt *o = &L.all[idx[k]]; float rh = 108; gfx_rrect(x, y, w, rh, 22, WHITE_A(14));
+        GLuint t = o->it.poster[0] ? img_get_shaped(o->it.poster, 60, 88, 10, 1) : 0; if (!t || !ph_picture(t, x + 12, y + 10, 60, 88, 10, WHITE_A(255))) ph_box(x + 12, y + 10, 60, 88, 10);
+        char ag[48]; text_draw(o->it.name, x + 90, y + 26, F_BODY, 700, TXT, 0, w - 110, ALIGN_LEFT); text_draw(ago_txt(o->seen, ag, sizeof ag), x + 90, y + 26 + text_line_height(F_BODY) + 2, F_SMALL, 500, TXT2, 0, 0, ALIGN_LEFT);
+        y += rh + 12; } y += g; } }
+  text_draw(T("Your list"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 22;
+  return y - y0; }
 static void lib_draw(void) {
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v);
