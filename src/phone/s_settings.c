@@ -54,6 +54,7 @@ static const Opt SKIPO[] = { { "auto", "Auto" }, { "show", "Show" }, { "off", "O
 static const Opt SPOILO[] = { { "off", "Off" }, { "blur", "Blur pictures" }, { "hide", "Blur pictures and text" } }; /* episodes not watched yet */
 static const Opt ASSO[] = { { "styled", "Styled" }, { "plain", "Plain" } };
 static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%" }, { "30", "30%" }, { "40", "40%" }, { "50", "50%" }, { "60", "60%" }, { "70", "70%" }, { "80", "80%" }, { "90", "90%" }, { "100", "100%" } };
+static const Opt PHTHEME[] = { { "lumen", "Lumen" }, { "marinho", "Marinho e roxo" } };
 static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
@@ -107,7 +108,7 @@ static void sw_row(float y, const char *label, const char *sub, const char *key,
 /* a choice among options: a sheet */
 static const char *chKeys[16]; static const Opt *chOpts[16]; static int chN[16], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
-static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); }
+static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strcmp(chKeys[S.pickKey], "phTheme")) { ph_theme_apply(); store_set("accent", ph_marinho() ? "purple" : "logo"); accent_apply(); } }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
 static int font_wt(const char *key, const char *v, int w) { if (!strcmp(key, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(key, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 void choices_weights(const int *wt, int n); int choices_up(void);
@@ -656,7 +657,8 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_AUDIO: title = T("Audio"); break; /* (gone: its one row is in Playback) */
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
-    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 2);
+    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 3);
+      ch_row(y, "Tema", NULL, "phTheme", PHTHEME, N(PHTHEME), "lumen"); y += RH; /* Lumen celular: the navy and purple look */
       ch_row(y, T("Accent colour"), NULL, "accent", ACCENTS, N(ACCENTS), "logo"); y += RH;
       ch_row(y, T("Spoilers"), NULL, "spoilers", SPOILO, N(SPOILO), "off"); y = grp_end();
       { /* the colours: the two that follow the title (its logo, its artwork), then the twenty-eight (graphite last), in a centred grid of fives; held, a bubble of glass lifts over the colour under the finger and follows it across, picking as it goes */

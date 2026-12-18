@@ -283,6 +283,9 @@ int accent_tints(const char *id, const char *poster, const char *logo, uint32_t 
   for (int i = 0; i < 4; i++) { if (cover) cover[i] = (uint32_t)cJSON_GetArrayItem(a, i)->valuedouble; if (lg) lg[i] = (uint32_t)cJSON_GetArrayItem(own ? l : a, i)->valuedouble; }
   return 1; }
 static int tint_busy(const char *id) { for (int i = 0; i < 8; i++) if (!strcmp(tintJobs[i].id, id)) return 1; return 0; }
+uint32_t PAGE_C = RGB(12, 11, 17);
+int ph_marinho(void) { return !strcmp(store_get("phTheme", "lumen"), "marinho"); }
+void ph_theme_apply(void) { PAGE_C = ph_marinho() ? RGB(0x0e, 0x0e, 0x1c) : RGB(12, 11, 17); }
 void accent_apply(void) { if (accent_dynamic()) accent_scope(scopeId[0] ? scopeId : NULL, scopePoster, scopeLogo); else set_accent(fixed_accent()); }
 /* Dynamic accents ("From the logo", "From the artwork") belong to ONE title: they show on that title's
    page and in its player; everywhere else the app keeps the default (purple). */
@@ -1234,7 +1237,7 @@ void app_refresh_boards(void) { extern void board_invalidate(void); extern void 
 void app_init(void) {
   vig_tex(0); vig_tex(1); /* both shadings made at start: the first title page would make its own mid-zoom */
   topNav.want = -1; NOW = SDL_GetTicks() / 1000.0; lastIn = NOW; lastNav = NOW; bgMode = 0; tween_set(&toastA, 0);
-  accent_apply(); accent_tick(0); sync_init(); btr_init();
+  ph_theme_apply(); accent_apply(); accent_tick(0); sync_init(); btr_init();
 #ifndef SB_PHONE
   castlink_start(); /* (a TV: phones find it and drive it; a phone is never one) */
 #endif

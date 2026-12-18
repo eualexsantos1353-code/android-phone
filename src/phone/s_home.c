@@ -69,7 +69,9 @@ static float feat_draw(float y) {
   float hh = SB_W * 1.02f + INS_T, W = SB_W; int wide = SB_W > SB_H, tab = ph_tabw(); if (wide) hh = SB_H * 0.74f; if (tab) hh = SB_H * 0.62f; /* (a tablet sideways: a big picture at the top; going down it slides away slower and dims, the rows come up over it) */
   float bh = tab ? W * 9 / 16 : hh, boff = tab ? clampf(bh * 0.35f - hh / 2, 0, bh - hh) : 0, py = tab && y < 0 ? y * 0.5f : y, gone = tab ? clampf(-y / (hh * 0.8f), 0, 1) : 0; /* (the band: the picture whole, framed a third of the way down where faces are, never cut through the middle) */ /* (sideways: shorter, its words up out of the bar's way) */ /* (sideways: the screen's height, not its width) */
   int card = !wide && !tab; /* Lumen (the prototype): upright, the spotlight is a big rounded card on the page, its words on its foot, Watch and + under them */
-  float cX = PAD, cY = y + INS_T + 36, cW = W - 2 * PAD, cH = hh - INS_T - 36 - 70, cR = 44; if (card) { bh = cH; }
+  float mh = card && ph_marinho() ? 84 : 0; hh += mh; /* Marinho e roxo: the name of the app over the card */
+  float cX = PAD, cY = y + INS_T + 36 + mh, cW = W - 2 * PAD, cH = hh - INS_T - 36 - 70 - mh, cR = 44; if (card) { bh = cH; }
+  if (mh > 0) { text_draw("lumen", PAD, y + INS_T + 30, F_H1, 800, ACC2 | 0xff000000u, -1.2f, 0, ALIGN_LEFT); }
   int ffit = wide && !tab ? 2 : 1; /* (a phone sideways: the poster's own top kept, cut from the bottom only; no notch on top there) */
   if (!F.n) { GLuint ot = swOn && swOld[0] ? img_get_shaped(swOld, (int)W, (int)bh, 0, ffit) : 0; gfx_clip_push(0, y, W, hh); if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1); else ph_box(0, y, W, hh, 0); gfx_clip_pop(); return hh; } /* (the new titles not known yet: the picture shown before stays) */
   /* the strip: the finger moves it; let go, it settles on the page it was nearest (a flick goes one on); alone 5 s, it goes on */

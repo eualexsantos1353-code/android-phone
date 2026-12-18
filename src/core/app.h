@@ -159,5 +159,8 @@ void app_quit(void);
 int  app_quitting(void);
 
 /* the page colour */
-#define PAGE RGB(12, 11, 17)
+extern uint32_t PAGE_C; /* Lumen celular: the theme's (Lumen 12, 11, 17; Marinho e roxo a deep navy) */
+#define PAGE PAGE_C
+int  ph_marinho(void);     /* the "Marinho e roxo" theme is on */
+void ph_theme_apply(void); /* from the "phTheme" setting */
 #endif

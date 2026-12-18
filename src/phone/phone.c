@@ -553,6 +553,7 @@ static void bar_draw_in(void) {
   { int mw = cast_mini_want() && SCR != SCR_SET && !ph_search_on(); /* (not in Settings, not while searching: the bar is the search field then) */ tween_to(&miniT, mw, 0.32f, EASE_WEB); tween_tick(&miniT, phDt); phMiniH = 118 * miniT.v; }
   float rowR = CX.seen && CX.n && CX.show.to > 0.5f && !cx_beside(&CX) ? 24 + 72 : 0, miniY = cy - r - 12 - 106; /* (the mini player: right over the bar; the page's row of choices over it) */
   barTop = cy - r - rowR - phMiniH - 8; /* the bar, its row of choices and the mini player: what is under them is never pressed */
+  if (ph_marinho()) gfx_rrect(0, cy - r - 18, SB_W, SB_H - (cy - r - 18) + 40, 40, RGB(0x14, 0x14, 0x2a)); /* Marinho e roxo: a flat bar of its own under the buttons */
   needGm = 1; glass_grab(flyT.on ? 0 : cy - r - 24 - 72 - phMiniH - 24); /* the page under the bar and its row of choices, before anything is drawn over it (a bubble flying: the whole page, for its glass all the way) */
   { void pplat_tilt(float *x, float *y); float tx, ty; pplat_tilt(&tx, &ty); static float lx, ly; float wx = tx * 35, wy = ty * 35; lx += (wx - lx) * clampf(phDt * 6, 0, 1); ly += (wy - ly) * clampf(phDt * 6, 0, 1); gfx_liquid_light(lx, ly); } /* the light moves as the phone tilts */
   gfx_rrect_v(0, cy - 40, SB_W, SB_H - cy + 40, 0, col_alpha(PAGE | 0xff000000u, 0), col_alpha(PAGE | 0xff000000u, 0.5f)); /* a little shade under the bar */
