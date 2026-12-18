@@ -33,11 +33,13 @@ static struct { int films, titles, hours, goal, wk[52], wmax; } YR;
    from the library (which keeps only where each title stopped); live channels are never in it */
 #include "core/scrobble.h"
 #define THN 3
-static struct { int on, pend, page, films, eps, mins, wk[52], wmax, nlast; double askedAt; char seen[256][16]; int nseen; char lastName[THN][160], lastId[THN][16]; double lastAt[THN]; int titles; } TH;
+static struct { int on, pend, page, films, eps, mins, wk[52], wmax, nlast; double askedAt; char seen[256][16]; int nseen; char lastName[THN][160], lastId[THN][16]; double lastAt[THN]; int lastMv[THN], lastAsk[THN]; int titles; } TH;
 static int thNew;
 static double th_time(const char *iso) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(iso, "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) < 6) return 0; tm.tm_year -= 1900; tm.tm_mon -= 1; return (double)timegm(&tm) * 1000; }
 static int th_seen_add(const char *k) { for (int i = 0; i < TH.nseen; i++) if (!strcmp(TH.seen[i], k)) return 0; if (TH.nseen < 256) snprintf(TH.seen[TH.nseen++], 16, "%s", k); return 1; }
 static void th_ask(void);
+static void th_meta_got(cJSON *m, void *ud) { (void)m; (void)ud; } /* (kept in the cache: the next frame draws its poster) */
+static const char *th_poster_url(const char *imdb, char *b, size_t cap) { snprintf(b, cap, "https://images.metahub.space/poster/small/%s/img", imdb); return b; }
 static void th_got(int st, const unsigned char *b, size_t len, void *ud) { (void)len; (void)ud; TH.pend = 0; cJSON *j = st == 200 ? cJSON_Parse((const char *)b) : NULL; if (!cJSON_IsArray(j)) { cJSON_Delete(j); if (TH.page == 1) TH.on = 0; return; }
   time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); int yr = tn.tm_year; double nowMs = (double)now * 1000; int n = 0; const cJSON *e;
   cJSON_ArrayForEach(e, j) { n++; double at = th_time(js_str(e, "watched_at", "")); if (at <= 0) continue; const char *ty = js_str(e, "type", ""); int mv = !strcmp(ty, "movie");
@@ -46,7 +48,7 @@ static void th_got(int st, const unsigned char *b, size_t len, void *ud) { (void
     time_t s = (time_t)(at / 1000); struct tm ts; localtime_r(&s, &ts); if (ts.tm_year != yr) continue;
     if (mv) TH.films++; else TH.eps++; TH.mins += (int)js_num(m, "runtime", mv ? 110 : 40); if (*imdb && th_seen_add(imdb)) TH.titles++;
     if (TH.nlast < THN && *imdb) { int dup = 0; for (int k = 0; k < TH.nlast; k++) if (!strcmp(TH.lastId[k], imdb)) dup = 1;
-      if (!dup) { snprintf(TH.lastId[TH.nlast], 16, "%s", imdb); snprintf(TH.lastName[TH.nlast], 160, "%s", js_str(mv ? m : sh, "title", "")); TH.lastAt[TH.nlast++] = at; } } }
+      if (!dup) { snprintf(TH.lastId[TH.nlast], 16, "%s", imdb); snprintf(TH.lastName[TH.nlast], 160, "%s", js_str(mv ? m : sh, "title", "")); TH.lastMv[TH.nlast] = mv; TH.lastAsk[TH.nlast] = 0; TH.lastAt[TH.nlast++] = at; } } }
   cJSON_Delete(j);
   if (n >= 500 && TH.page < 6) { TH.page++; th_ask(); return; } /* (more pages: up to 3000 entries a year) */
   TH.on = 1; thNew = 1; /* (shown at once: the Library is built again with these) */ }
@@ -136,8 +138,10 @@ static float year_card(float y) { /* Lumen (the prototype's diary): three tiles,
     hit_act(x, y, w, ch, goal_act, 0, 0); y += ch + g; }
   { int idx[3] = { -1, -1, -1 }; for (int j = 0; j < L.nall; j++) { if (L.all[j].seen <= 0 || !L.all[j].act) continue; for (int k = 0; k < 3; k++) { if (idx[k] < 0 || L.all[j].seen > L.all[idx[k]].seen) { for (int m = 2; m > k; m--) idx[m] = idx[m - 1]; idx[k] = j; break; } } }
     if (TH.on && TH.nlast) { text_draw(T("Last watched"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 18;
-      for (int k = 0; k < TH.nlast; k++) { float rh = 108; gfx_rrect(x, y, w, rh, 22, WHITE_A(14)); const char *pst = ""; for (int j = 0; j < L.nall; j++) if (!strcmp(L.all[j].it.id, TH.lastId[k])) { pst = L.all[j].it.poster; break; }
-        if (!*pst) { const cJSON *mm = sb_meta_cached("movie", TH.lastId[k]); if (!mm) mm = sb_meta_cached("series", TH.lastId[k]); pst = js_str(mm, "poster", ""); }
+      for (int k = 0; k < TH.nlast; k++) { char buf_pst[160]; float rh = 108; gfx_rrect(x, y, w, rh, 22, WHITE_A(14)); const char *pst = ""; for (int j = 0; j < L.nall; j++) if (!strcmp(L.all[j].it.id, TH.lastId[k])) { pst = L.all[j].it.poster; break; }
+        if (!*pst) { const char *ty = TH.lastMv[k] ? "movie" : "series"; const cJSON *mm = sb_meta_cached(ty, TH.lastId[k]); pst = js_str(mm, "poster", "");
+          if (!*pst) pst = th_poster_url(TH.lastId[k], buf_pst, sizeof buf_pst); /* (Stremio's own poster by IMDb id, while the meta comes) */
+          if (!mm && !TH.lastAsk[k]) { TH.lastAsk[k] = 1; sb_meta(ty, TH.lastId[k], th_meta_got, NULL); } }
         GLuint t = *pst ? img_get_shaped(pst, 60, 88, 10, 1) : 0; if (!t || !ph_picture(t, x + 12, y + 10, 60, 88, 10, WHITE_A(255))) ph_box(x + 12, y + 10, 60, 88, 10);
         char ag[48]; text_draw(TH.lastName[k], x + 90, y + 26, F_BODY, 700, TXT, 0, w - 110, ALIGN_LEFT); text_draw(ago_txt(TH.lastAt[k], ag, sizeof ag), x + 90, y + 26 + text_line_height(F_BODY) + 2, F_SMALL, 500, TXT2, 0, 0, ALIGN_LEFT); y += rh + 12; } y += g; idx[0] = -1; }
     if (idx[0] >= 0) { text_draw(T("Last watched"), x, y + 6, F_BODY + 2, 800, TXT, 0, 0, ALIGN_LEFT); y += text_line_height(F_BODY + 2) + 18;
