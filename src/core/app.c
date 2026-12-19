@@ -285,7 +285,7 @@ int accent_tints(const char *id, const char *poster, const char *logo, uint32_t 
 static int tint_busy(const char *id) { for (int i = 0; i < 8; i++) if (!strcmp(tintJobs[i].id, id)) return 1; return 0; }
 uint32_t PAGE_C = RGB(12, 11, 17);
 int ph_marinho(void) { return !strcmp(store_get("phTheme", "lumen"), "marinho"); }
-void ph_theme_apply(void) { PAGE_C = ph_marinho() ? RGB(0x0e, 0x0e, 0x1c) : RGB(12, 11, 17); }
+void ph_theme_apply(void) { int g = !strcmp(store_get("phTheme", "lumen"), "gelo"); PAGE_C = ph_marinho() ? RGB(0x0e, 0x0e, 0x1c) : g ? RGB(0x0b, 0x0d, 0x10) : RGB(12, 11, 17); } /* (Gelo: monochrome, the posters the only colour) */
 void accent_apply(void) { if (accent_dynamic()) accent_scope(scopeId[0] ? scopeId : NULL, scopePoster, scopeLogo); else set_accent(fixed_accent()); }
 /* Dynamic accents ("From the logo", "From the artwork") belong to ONE title: they show on that title's
    page and in its player; everywhere else the app keeps the default (purple). */
