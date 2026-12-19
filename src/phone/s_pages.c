@@ -41,15 +41,22 @@ static void th_ask(void);
 static void th_meta_got(cJSON *m, void *ud) { (void)m; (void)ud; } /* (kept in the cache: the next frame draws its poster) */
 static const char *th_poster_url(const char *imdb, char *b, size_t cap) { snprintf(b, cap, "https://images.metahub.space/poster/small/%s/img", imdb); return b; }
 static void th_got(int st, const unsigned char *b, size_t len, void *ud) { (void)len; (void)ud; TH.pend = 0; cJSON *j = st == 200 ? cJSON_Parse((const char *)b) : NULL; if (!cJSON_IsArray(j)) { cJSON_Delete(j); if (TH.page == 1) TH.on = 0; return; }
-  time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); int yr = tn.tm_year; double nowMs = (double)now * 1000; int n = 0; const cJSON *e;
-  cJSON_ArrayForEach(e, j) { n++; double at = th_time(js_str(e, "watched_at", "")); if (at <= 0) continue; const char *ty = js_str(e, "type", ""); int mv = !strcmp(ty, "movie");
+  time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); int yr = tn.tm_year; double nowMs = (double)now * 1000; int n = 0, cnt = cJSON_GetArraySize(j), ix = -1; const cJSON *e;
+  /* Lumen celular: real hours only: what was marked all at once (the same title within a minute, or anything in the same second) is left out */
+  double *ats = calloc((size_t)(cnt ? cnt : 1), sizeof *ats); char *bulk = calloc((size_t)(cnt ? cnt : 1), 1);
+  #define ESHOW(x) js_str(js_obj(js_obj(x, strcmp(js_str(x, "type", ""), "movie") ? "show" : "movie"), "ids"), "imdb", "")
+  for (int k = 0; k < cnt && ats; k++) ats[k] = th_time(js_str(cJSON_GetArrayItem(j, k), "watched_at", ""));
+  for (int k = 0; k < cnt && ats && bulk; k++) for (int d = -1; d <= 1; d += 2) { int q = k + d; if (q < 0 || q >= cnt) continue; double dt = ats[k] - ats[q]; if (dt < 0) dt = -dt;
+    if (dt < 2000 || (dt < 60000 && !strcmp(ESHOW(cJSON_GetArrayItem(j, k)), ESHOW(cJSON_GetArrayItem(j, q))))) bulk[k] = 1; }
+  #undef ESHOW
+  cJSON_ArrayForEach(e, j) { n++; ix++; if (bulk && bulk[ix]) continue; double at = th_time(js_str(e, "watched_at", "")); if (at <= 0) continue; const char *ty = js_str(e, "type", ""); int mv = !strcmp(ty, "movie");
     const cJSON *m = js_obj(e, mv ? "movie" : "episode"), *sh = js_obj(e, "show"); const char *imdb = js_str(js_obj(mv ? m : sh, "ids"), "imdb", "");
     int w = (int)((nowMs - at) / (7 * 86400000.0)); if (w >= 0 && w < 52) { TH.wk[51 - w]++; if (TH.wk[51 - w] > TH.wmax) TH.wmax = TH.wk[51 - w]; }
     time_t s = (time_t)(at / 1000); struct tm ts; localtime_r(&s, &ts); if (ts.tm_year != yr) continue;
     if (mv) TH.films++; else TH.eps++; TH.mins += (int)js_num(m, "runtime", mv ? 110 : 40); if (*imdb && th_seen_add(imdb)) TH.titles++;
     if (TH.nlast < THN && *imdb) { int dup = 0; for (int k = 0; k < TH.nlast; k++) if (!strcmp(TH.lastId[k], imdb)) dup = 1;
       if (!dup) { snprintf(TH.lastId[TH.nlast], 16, "%s", imdb); snprintf(TH.lastName[TH.nlast], 160, "%s", js_str(mv ? m : sh, "title", "")); TH.lastMv[TH.nlast] = mv; TH.lastAsk[TH.nlast] = 0; TH.lastAt[TH.nlast++] = at; } } }
-  cJSON_Delete(j);
+  free(ats); free(bulk); cJSON_Delete(j);
   if (n >= 500 && TH.page < 6) { TH.page++; th_ask(); return; } /* (more pages: up to 3000 entries a year) */
   TH.on = 1; thNew = 1; /* (shown at once: the Library is built again with these) */ }
 static void th_ask(void) { char p[200], a[32]; time_t t = time(NULL) - 364 * 86400; struct tm tm; gmtime_r(&t, &tm); strftime(a, sizeof a, "%Y-%m-%dT00:00:00.000Z", &tm);
