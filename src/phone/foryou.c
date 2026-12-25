@@ -17,6 +17,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 
 static ItemList fy; static unsigned fyVer = ~0u; static int fyFilter = -1; static TasteMoment fyM; static Scroll fyS, chipS;
 static int pch[TMD_N], npch; /* the phone's pills: For you and every mood with picks enough, in one line that scrolls (no More); their order kept while the same moods stay */
@@ -25,15 +26,19 @@ static unsigned shownVer = ~0u; static char shown[48][16]; static int nshown;
 static int on_mobile(void) { extern const char *crashrep_net(void); const char *n = crashrep_net(); return n && !strncmp(n, "mobile", 6); }
 /* the picks for now: the engine's row, of the kind Home shows (Series or Films picked), on mobile data the downloaded first */
 #include "core/anime.h"
+#include "core/anix.h"
+static int fyWait; /* (a mood's anime on their way) */
+static int mood_genre(int m) { switch (m) { case TMD_FUNNY: return 3; case TMD_THRILL: return 9; case TMD_FEELGOOD: return 14; case TMD_DARK: return 7; case TMD_MIND: return 8; case TMD_ROMANCE: return 6; case TMD_SCARY: return 10; case TMD_EPIC: return 5; case TMD_ACTION: return 1; case TMD_HEART: return 4; case TMD_CRIME: return 8; case TMD_SCIFI: return 11; case TMD_AWARD: case TMD_SURPRISE: return 0; } return -1; } /* (AniList's genre for a mood, core/anix.c; -1: none fits, its pill is not shown on Animes) */
 static double fyAt; /* Lumen: filter 3 is Animes: Taste's own anime, and when they are few the best rated ones not started yet */
 static void refresh(int filter) {
-  if (fyVer == taste_version() && fyFilter == filter && !(filter == 3 && fy.n < 12 && app_now() - fyAt > 3)) return; fyAt = app_now(); fyVer = taste_version(); fyFilter = filter;
+  if (fyVer == taste_version() && fyFilter == filter && !(filter == 3 && fy.n < 12 && app_now() - fyAt > (fyWait ? 0.7 : 3))) return; fyWait = 0; fyAt = app_now(); fyVer = taste_version(); fyFilter = filter;
   itemlist_clear(&fy); ItemList all; memset(&all, 0, sizeof all); taste_row_anime(filter == 3); taste_row(&all, filter ? 300 : 40); taste_row_anime(0); /* Lumen: Series or Movies chosen: looked for further down (the first forty may be all films) */ taste_moment(&fyM);
   { int L[TMD_N], n = 0; for (int i = 0; i < fyM.nchips && n < TMD_N; i++) if (fyM.chips[i] != TMD_MORE) L[n++] = fyM.chips[i];
     int mo[TMD_N], nm = taste_moods_more(mo, TMD_N); for (int i = 0; i < nm && n < TMD_N; i++) { int in = 0; for (int k = 0; k < n; k++) in |= L[k] == mo[i]; if (!in && mo[i] != TMD_MORE) L[n++] = mo[i]; }
+    if (filter == 3) { int k = 0; for (int i = 0; i < n; i++) if (L[i] == TMD_FORYOU || L[i] == fyM.chosen || mood_genre(L[i]) >= 0) L[k++] = L[i]; n = k; }
     int same = n == npch; for (int i = 0; same && i < n; i++) { int in = 0; for (int k = 0; k < npch; k++) in |= pch[k] == L[i]; same = in; }
     if (!same) { memcpy(pch, L, sizeof(int) * (size_t)n); npch = n; } }
-  fy.items = calloc((size_t)all.n + 12, sizeof(Item)); fy.n = 0;
+  fy.items = calloc((size_t)all.n + 30, sizeof(Item)); fy.n = 0;
   extern int ph_dl_done_any(const char *id); int mob = on_mobile();
   for (int pass = mob ? 0 : 1; pass < 2; pass++) for (int i = 0; i < all.n; i++) { const Item *it = &all.items[i];
       if (fy.n >= 40) break;
@@ -41,6 +46,10 @@ static void refresh(int filter) {
       int dl = ph_dl_done_any(it->id); if (mob && (pass == 0) != (dl != 0)) continue; fy.items[fy.n++] = *it; }
   if (filter == 3 && (fyM.chosen < 0 || fyM.chosen == TMD_FORYOU)) for (int r = 3; r >= 0 && fy.n < 12; r -= 3) { ItemList a; if (anime_items(r, &a) <= 0) continue;
       for (int i = 0; i < a.n && fy.n < 12; i++) { const Item *it = &a.items[i]; int dup = lib_get(it->id) != NULL || taste_hidden(it->id); for (int k = 0; k < fy.n && !dup; k++) dup = !strcmp(fy.items[k].id, it->id); if (!dup) fy.items[fy.n++] = *it; } itemlist_clear(&a); }
+  if (filter == 3 && fyM.chosen > TMD_FORYOU) { ItemList a; const ItemList *l = NULL; int g = mood_genre(fyM.chosen), own = fyM.chosen == TMD_AWARD, n = 0; memset(&a, 0, sizeof a); /* a mood: the picks of it first, then its genre's most popular anime not started yet */
+    if (own) { n = anime_items(3, &a); l = &a; if (n <= 0) fyWait = 1; } else if (g >= 0) { n = anix_season(0, 0, g, &l); fyWait = n == -1; }
+    int off = fyM.chosen == TMD_SURPRISE && n > 0 ? (int)(time(NULL) / 86400 % n) : 0;
+    for (int i = 0; l && i < n && fy.n < 24; i++) { const Item *it = &l->items[(i * (off ? 7 : 1) + off) % n]; int dup = lib_get(it->id) != NULL || taste_hidden(it->id); for (int k = 0; k < fy.n && !dup; k++) dup = !strcmp(fy.items[k].id, it->id); if (!dup) fy.items[fy.n++] = *it; } itemlist_clear(&a); }
   itemlist_clear(&all); }
 int ph_foryou_n(int filter) { refresh(filter); return fy.n; }
 const Item *ph_foryou_item(int i) { return i >= 0 && i < fy.n ? &fy.items[i] : NULL; }
@@ -50,32 +59,40 @@ int ph_foryou_items(const Item **items) { refresh(fyFilter < 0 ? 0 : fyFilter); 
 /* ---- the row's head: For you as its own big pill (the row's name, no line of words over it), the moods lined up
    after it, a little smaller, scrolling on their own; the one in use lit ---- */
 static ItemList fyOld; static double swapAt = -10; static int oldTile; static float oldPos; /* (what was shown when a pill was taken: its own layout, the Rate a few card with it, where it was scrolled) */ /* (a mood taken: the picks shown before go, the new ones come in one after another) */
+static double pickAt = -10; /* (a pill taken: brought whole into view as it grows) */
 static void chip_act(int i, int b) { (void)b; if (i < 0 || i >= npch) return; int md = pch[i]; if (md == fyM.chosen || (md == TMD_FORYOU && fyM.chosen < 0)) return; pplat_haptic_k(HK_TICK, 0.5f);
   itemlist_clear(&fyOld); if (fy.n) { fyOld.items = malloc(sizeof(Item) * (size_t)fy.n); if (fyOld.items) { memcpy(fyOld.items, fy.items, sizeof(Item) * (size_t)fy.n); fyOld.n = fy.n; } } swapAt = app_now();
-  { extern int ph_foryou_tile_now(void); oldTile = ph_foryou_tile_now(); } oldPos = fyS.pos; fyS.pos = 0; fyS.vel = 0; /* (the new picks start at their beginning: nothing scrolls under the change) */
+  { extern int ph_foryou_tile_now(void); oldTile = ph_foryou_tile_now(); } oldPos = fyS.pos; pickAt = app_now(); fyS.pos = 0; fyS.vel = 0; /* (the new picks start at their beginning: nothing scrolls under the change) */
   taste_pick_moment(md); }
-static void pill(float bx, float y, float w, float ph, int md, int on, int big, int i, float fe) {
+#define PF0 (F_SMALL + 1)
+#define PF1 (F_H2 - 6)
+static const char *pill_name(int md) { return md == TMD_FORYOU ? T("For you") : taste_moment_name(md); }
+static float pill_w(int md, float k) { float a = text_width(pill_name(md), PF0, 700, 0) + 20 + 26 + 10 + 22, b = text_width(pill_name(md), PF1, 800, 0) + 26 + 36 + 10 + 28; return a + (b - a) * k; }
+static void pill(float bx, float y, float w, float ph, int md, float k, int i, float fe) { /* k: how much it is the chosen one (0..1): bigger and lit as it is taken, whichever it is */
+  int big = md == TMD_FORYOU;
   float pk = press_k(bx, y, w, ph), holdFill = 0;
   if (big && SCR == SCR_HOME && !ph_sheet_on()) { float fx, fy, x0, y0; int held, down = ph_finger(&fx, &fy, &x0, &y0, &held); /* (the big pill held, as a row's name: Arrange rows, arranging, at For you) */
     if (down && !ph_over_bar(y0) && (held || hypotf(fx - x0, fy - y0) < 26) && x0 >= bx && x0 <= bx + w && y0 >= y && y0 <= y + ph) { float t = (float)(app_now() - ph_last_press()); float hf = clampf((t - 0.1f) / 0.38f, 0, 1); hf = hf * hf * (3 - 2 * hf); pk = fmaxf(pk, 0.4f * hf); holdFill = hf;
       if (t > 0.45f) { static double firedFor; if (firedFor != ph_last_press()) { firedFor = ph_last_press(); extern void ph_settings_arrange_from_home(const char *t); ph_settings_arrange_from_home(T("For you")); } } } } gfx_scale_push(1 - 0.05f * pk, 1 - 0.05f * pk, bx + w / 2, y + ph / 2);
   const float FZ = 30; float aL = fe > 0 ? clampf((bx - fe) / FZ, 0, 1) : 1, aR = fe > 0 ? clampf((bx + w - fe) / FZ, 0, 1) : 1; if (aR <= 0.003f) { gfx_scale_pop(); return; } /* (a mood sliding under For you: it fades into it, its left side first: no edge) */
   if (aL >= 0.999f) gfx_rrect(bx, y, w, ph, ph / 2, WHITE_A(pk > 0 ? (int)(18 + 22 * pk) : 14)); else { uint32_t c = WHITE_A(pk > 0 ? (int)(18 + 22 * pk) : 14); gfx_rrect_h(bx, y, w, ph, ph / 2, col_alpha(c, aL), col_alpha(c, aR)); }
-  if (on) { if (aL >= 0.999f) gfx_rrect(bx, y, w, ph, ph / 2, col_alpha(ACC, 0.36f)); else gfx_rrect_h(bx, y, w, ph, ph / 2, col_alpha(ACC, 0.36f * aL), col_alpha(ACC, 0.36f * aR)); } if (holdFill > 0.01f) { gfx_clip_push(bx, y, w * holdFill, ph); gfx_rrect(bx, y, w, ph, ph / 2, col_alpha(ACC, 0.35f)); gfx_clip_pop(); } /* (held: its fill sweeps across it) */ if (!on) gfx_ring(bx, y, w, ph, ph / 2, 1, WHITE_A((int)(26 * aL * aL))); /* (the title page's pills: steady on any ground; the one in use in the accent) */
-  int f = big ? F_H2 - 6 : F_SMALL + 1; float is = big ? 36 : 26, lx = big ? 26 : 20; uint32_t fg = WHITE_A(on ? 255 : 225);
+  if (k > 0.004f) { if (aL >= 0.999f) gfx_rrect(bx, y, w, ph, ph / 2, col_alpha(ACC, 0.36f * k)); else gfx_rrect_h(bx, y, w, ph, ph / 2, col_alpha(ACC, 0.36f * k * aL), col_alpha(ACC, 0.36f * k * aR)); } if (holdFill > 0.01f) { gfx_clip_push(bx, y, w * holdFill, ph); gfx_rrect(bx, y, w, ph, ph / 2, col_alpha(ACC, 0.35f)); gfx_clip_pop(); } /* (held: its fill sweeps across it) */ if (k < 0.996f) gfx_ring(bx, y, w, ph, ph / 2, 1, WHITE_A((int)(26 * aL * aL * (1 - k)))); /* (the title page's pills: steady on any ground; the one in use in the accent) */
+  int f = (int)(PF0 + (PF1 - PF0) * k + 0.5f), wt = k > 0.5f ? 800 : 700; float is = 26 + 10 * k, lx = 20 + 6 * k; uint32_t fg = WHITE_A((int)(225 + 30 * k));
   { float ia = fe > 0 ? clampf((bx + lx + is / 2 - fe) / FZ, 0, 1) : 1; if (ia > 0.003f) icon_draw(taste_moment_icon(md), bx + lx, y + ph / 2 - is / 2, is, col_alpha(fg, ia)); }
-  if (fe > 0 && aL < 0.999f) text_draw_hfade(taste_moment_name(md), bx + lx + is + 10, y + ph / 2 - text_line_height(f) / 2.0f, f, 700, fg, 0, 0, fe, SB_W - fe, (int)FZ, 0); /* (its words fade into the edge, never cut) */
-  else text_draw(big ? T("For you") : taste_moment_name(md), bx + lx + is + 10, y + ph / 2 - text_line_height(f) / 2.0f, f, big ? 800 : 700, fg, big ? -0.3f : 0, 0, ALIGN_START);
+  if (fe > 0 && aL < 0.999f) text_draw_hfade(taste_moment_name(md), bx + lx + is + 10, y + ph / 2 - text_line_height(f) / 2.0f, f, wt, fg, 0, 0, fe, SB_W - fe, (int)FZ, 0); /* (its words fade into the edge, never cut) */
+  else text_draw(pill_name(md), bx + lx + is + 10, y + ph / 2 - text_line_height(f) / 2.0f, f, wt, fg, 0, 0, ALIGN_START);
   gfx_scale_pop(); hit_act(bx, y, w, ph, chip_act, i, 0); }
-static float chips_draw(float y) { /* For you fixed at the start; the moods scroll on their own beside it, fading into it as they pass under (no edge) */
-  const float bigH = 74, ph = 56, gap = 10; int rtl = app_rtl(), fi = -1; for (int i = 0; i < npch; i++) if (pch[i] == TMD_FORYOU) fi = i;
-  float bw = text_width(T("For you"), F_H2 - 6, 800, -0.3f) + 26 + 36 + 10 + 28, bx = rtl ? SB_W - PAD - bw : PAD; int fon = fyM.chosen < 0 || fyM.chosen == TMD_FORYOU;
-  float w[TMD_N], tot = 0, E = PAD + bw, mx0 = E + 30, my = y + (bigH - ph) / 2; for (int i = 0; i < npch; i++) { w[i] = pch[i] == TMD_FORYOU ? 0 : text_width(taste_moment_name(pch[i]), F_SMALL + 1, 700, 0) + 20 + 26 + 10 + 22; if (w[i] > 0) tot += w[i] + gap; }
-  float room = SB_W - mx0; chipS.max = tot - gap + PAD - room; if (chipS.max < 0) chipS.max = 0; scroll_tick(&chipS); ph_drag(rtl ? 0 : E, y, SB_W - E, bigH, &chipS, 0);
+static float chips_draw(float y) { /* For you fixed at the start; the moods scroll on their own beside it, fading into it as they pass under (no edge). The chosen one, For you or a mood, is the big one: it grows as it is taken, the one before shrinks back */
+  const float bigH = 74, smH = 56, gap = 10; int rtl = app_rtl(), fi = 0, sel = fyM.chosen > TMD_FORYOU ? fyM.chosen : TMD_FORYOU; for (int i = 0; i < npch; i++) if (pch[i] == TMD_FORYOU) fi = i;
+  static Tween big[TMD_N]; static int seen; for (int m = 0; m < TMD_N; m++) { float to = m == sel ? 1 : 0; if (!seen) tween_set(&big[m], to); else if (big[m].to != to) tween_to(&big[m], to, 0.28f, EASE_WEB); tween_tick(&big[m], phDt); } seen = 1;
+  float kf = big[TMD_FORYOU].v, bw = pill_w(TMD_FORYOU, kf), fh = smH + (bigH - smH) * kf;
+  float w[TMD_N], tot = 0, E = PAD + bw, mx0 = E + 20, room = SB_W - mx0, sx = -1, sw = 0; for (int i = 0; i < npch; i++) { w[i] = pch[i] == TMD_FORYOU ? 0 : pill_w(pch[i], big[pch[i]].v); if (w[i] <= 0) continue; if (pch[i] == sel) { sx = tot; sw = w[i]; } tot += w[i] + gap; }
+  chipS.max = tot - gap + PAD - room; if (chipS.max < 0) chipS.max = 0; scroll_tick(&chipS); ph_drag(rtl ? 0 : E, y, SB_W - E, bigH, &chipS, 0);
+  if (chipS.drag) pickAt = -10; else if (sx >= 0 && app_now() - pickAt < 0.6) { float lo = sx + sw + PAD - room, hi = sx - 14, to = chipS.pos < lo ? lo : chipS.pos > hi ? hi : chipS.pos; to = clampf(to, 0, chipS.max); chipS.vel = 0; chipS.pos += (to - chipS.pos) * clampf(phDt * 12, 0, 1); }
   gfx_clip_push(E, y - 8, SB_W - E, bigH + 16); float x = mx0 - chipS.pos;
-  for (int i = 0; i < npch; i++) { if (w[i] <= 0) continue; int md = pch[i], on = md == fyM.chosen; if (x < SB_W && x + w[i] > E) pill(x, my, w[i], ph, md, on, 0, i, E); x += w[i] + gap; }
-  gfx_clip_pop(); (void)rtl; (void)bx;
-  pill(PAD, y, bw, bigH, TMD_FORYOU, fon, 1, fi >= 0 ? fi : 0, 0); /* (over them, fixed; a right-to-left page is mirrored whole by the phone's drawing) */
+  for (int i = 0; i < npch; i++) { if (w[i] <= 0) continue; float k = big[pch[i]].v, h = smH + (bigH - smH) * k; if (x < SB_W && x + w[i] > E) pill(x, y + (bigH - h) / 2, w[i], h, pch[i], k, i, E); x += w[i] + gap; }
+  gfx_clip_pop();
+  pill(PAD, y + (bigH - fh) / 2, bw, fh, TMD_FORYOU, kf, fi, 0); /* (over them, fixed; a right-to-left page is mirrored whole by the phone's drawing) */
   return bigH; }
 
 /* ---- Rate a few: the row's first card ---- */
@@ -113,6 +130,7 @@ float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter
   if (shownVer != taste_version()) { shownVer = taste_version(); nshown = 0; }
   float top = y; y += chips_draw(y) + 22; /* (the big For you pill is the row's name; the moods beside it) */
   if (!ready && !fy.n) { for (int c = 0; c < 4; c++) ph_box(PAD + c * (cw + gap), y, cw, ch, 14); return y + ch + 36 - top; } /* (the first picks on their way) */
+  if (!fy.n && onMood && fyWait) { for (int c = 0; c < 4; c++) ph_box(PAD + c * (cw + gap), y, cw, ch, 14); return y + ch + 36 - top; }
   if (!fy.n && onMood) { text_draw("Nada desse clima por aqui agora", PAD, y + 20, F_SMALL + 1, 500, WHITE_A(150), 0, SB_W - 2 * PAD, ALIGN_LEFT); return y + 100 - top; } /* (the pills stay: another can be taken) */
   if (!fy.n) { rate_card(app_rtl() ? SB_W - PAD - cw : PAD, y, cw, ch); return y + ch + 36 - top; } /* (no picks yet: Rate a few, alone, starts it) */
   int n = fy.n, rtl = app_rtl(); fyS.max = (n + tile) * (cw + gap) - gap + 2 * PAD - SB_W; if (fyS.max < 0) fyS.max = 0; scroll_tick(&fyS); ph_drag(0, y, SB_W, ch + 8, &fyS, 0);

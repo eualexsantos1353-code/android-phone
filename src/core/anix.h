@@ -16,7 +16,7 @@ int  anix_behind(ItemList *out);               /* followed shows still airing wi
 int  anix_sequels(ItemList *out);              /* a next season, a film, an OVA of what was watched, not seen yet */
 #define ANIX_GENRES 15
 const char *anix_genre_name(int g);            /* 0: all */
-int  anix_season(int year, int q, int genre, const ItemList **out); /* q 0 winter .. 3 autumn; -1 on its way, -2 no answer */
+int  anix_season(int year, int q, int genre, const ItemList **out); /* q 0 winter .. 3 autumn; year 0: the most popular of all time; -1 on its way, -2 no answer */
 int  anix_is(const char *type, const char *id); /* an anime, by its details */
 /* fillers: asked for once per show (kept a week on disk); 0 no or not known, 1 filler, 2 recap */
 void anix_fill_want(const char *imdb, const cJSON *videos);

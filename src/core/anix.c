@@ -141,7 +141,8 @@ int anix_season(int y, int q, int g, const ItemList **out) {
   if (s && s->st == 3 && app_now() - s->at > 20) { old = s; s = NULL; }
   if (s && s->st == 2 && app_now() - s->at > 6 * 3600) { old = s; s = NULL; }
   if (!s) { s = old; itemlist_clear(&s->raw); itemlist_clear(&s->l); s->y = y; s->q = q; s->g = g; s->st = 1; s->at = app_now(); s->tok = ++seaTok; char gs[48] = "", qq[700]; if (g) snprintf(gs, sizeof gs, "genre:\"%s\",", GN[g].en);
-    snprintf(qq, sizeof qq, "{Page(page:1,perPage:50){media(type:ANIME,season:%s,seasonYear:%d,%scountryOfOrigin:\"JP\",isAdult:false,format_in:[TV,ONA,MOVIE],sort:POPULARITY_DESC){" MF "}}}", SN[q], y, gs); gql(qq, on_sea, (void *)(uintptr_t)s->tok); }
+    char ss[48] = ""; if (y) snprintf(ss, sizeof ss, "season:%s,seasonYear:%d,", SN[q], y);
+    snprintf(qq, sizeof qq, "{Page(page:1,perPage:50){media(type:ANIME,%s%scountryOfOrigin:\"JP\",isAdult:false,format_in:[TV,ONA,MOVIE],sort:POPULARITY_DESC){" MF "}}}", ss, gs); gql(qq, on_sea, (void *)(uintptr_t)s->tok); }
   if (s->st == 1) return -1; if (s->st == 3) return -2; *out = &s->l; return s->l.n;
 }
 
