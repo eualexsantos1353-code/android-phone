@@ -62,6 +62,7 @@ void taste_pick_moment(int mood);                                 /* a pill take
 int  taste_moods_more(int *out, int max);                         /* More's panel: the other moods with picks enough, best first; how many */
 const char *taste_moment_name(int mood);                          /* in the app's language */
 const char *taste_moment_icon(int mood);
+void taste_row_anime(int on);                                    /* Lumen: the next taste_row holds anime only (Japanese animation) */
 int  taste_row(ItemList *out, int max);                           /* the row for the moment: how many (itemlist_clear) */
 int  taste_ready(void);                                           /* 0 nothing yet (the first build on its way), 1 picks, 2 cold start */
 void taste_row_shown(const Item *it, int place);                  /* resting (shown on 5 days over 14 and never opened: sleeps 90 days) and the fallback's count */

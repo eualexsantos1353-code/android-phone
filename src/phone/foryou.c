@@ -24,19 +24,23 @@ static unsigned shownVer = ~0u; static char shown[48][16]; static int nshown;
 
 static int on_mobile(void) { extern const char *crashrep_net(void); const char *n = crashrep_net(); return n && !strncmp(n, "mobile", 6); }
 /* the picks for now: the engine's row, of the kind Home shows (Series or Films picked), on mobile data the downloaded first */
+#include "core/anime.h"
+static double fyAt; /* Lumen: filter 3 is Animes: Taste's own anime, and when they are few the best rated ones not started yet */
 static void refresh(int filter) {
-  if (fyVer == taste_version() && fyFilter == filter) return; fyVer = taste_version(); fyFilter = filter;
-  itemlist_clear(&fy); ItemList all; memset(&all, 0, sizeof all); taste_row(&all, filter ? 300 : 40); /* Lumen: Series or Movies chosen: looked for further down (the first forty may be all films) */ taste_moment(&fyM);
+  if (fyVer == taste_version() && fyFilter == filter && !(filter == 3 && fy.n < 12 && app_now() - fyAt > 3)) return; fyAt = app_now(); fyVer = taste_version(); fyFilter = filter;
+  itemlist_clear(&fy); ItemList all; memset(&all, 0, sizeof all); taste_row_anime(filter == 3); taste_row(&all, filter ? 300 : 40); taste_row_anime(0); /* Lumen: Series or Movies chosen: looked for further down (the first forty may be all films) */ taste_moment(&fyM);
   { int L[TMD_N], n = 0; for (int i = 0; i < fyM.nchips && n < TMD_N; i++) if (fyM.chips[i] != TMD_MORE) L[n++] = fyM.chips[i];
     int mo[TMD_N], nm = taste_moods_more(mo, TMD_N); for (int i = 0; i < nm && n < TMD_N; i++) { int in = 0; for (int k = 0; k < n; k++) in |= L[k] == mo[i]; if (!in && mo[i] != TMD_MORE) L[n++] = mo[i]; }
     int same = n == npch; for (int i = 0; same && i < n; i++) { int in = 0; for (int k = 0; k < npch; k++) in |= pch[k] == L[i]; same = in; }
     if (!same) { memcpy(pch, L, sizeof(int) * (size_t)n); npch = n; } }
-  fy.items = calloc(all.n ? (size_t)all.n : 1, sizeof(Item)); fy.n = 0;
+  fy.items = calloc((size_t)all.n + 12, sizeof(Item)); fy.n = 0;
   extern int ph_dl_done_any(const char *id); int mob = on_mobile();
   for (int pass = mob ? 0 : 1; pass < 2; pass++) for (int i = 0; i < all.n; i++) { const Item *it = &all.items[i];
       if (fy.n >= 40) break;
-      if (filter && strcmp(it->type, filter == 1 ? "series" : "movie")) continue;
+      if (filter && filter != 3 && strcmp(it->type, filter == 1 ? "series" : "movie")) continue;
       int dl = ph_dl_done_any(it->id); if (mob && (pass == 0) != (dl != 0)) continue; fy.items[fy.n++] = *it; }
+  if (filter == 3 && (fyM.chosen < 0 || fyM.chosen == TMD_FORYOU)) for (int r = 3; r >= 0 && fy.n < 12; r -= 3) { ItemList a; if (anime_items(r, &a) <= 0) continue;
+      for (int i = 0; i < a.n && fy.n < 12; i++) { const Item *it = &a.items[i]; int dup = lib_get(it->id) != NULL || taste_hidden(it->id); for (int k = 0; k < fy.n && !dup; k++) dup = !strcmp(fy.items[k].id, it->id); if (!dup) fy.items[fy.n++] = *it; } itemlist_clear(&a); }
   itemlist_clear(&all); }
 int ph_foryou_n(int filter) { refresh(filter); return fy.n; }
 const Item *ph_foryou_item(int i) { return i >= 0 && i < fy.n ? &fy.items[i] : NULL; }
@@ -105,10 +109,11 @@ float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter
   if (!sb_signed_in()) return 0; /* (Taste builds for an account: signed out, no row) */
   rq_preview_open();
   refresh(filter); const float cw = POSTER_W, ch = POSTER_H, gap = 14; int ready = taste_ready(), tile = rq_unrated() >= RATE_MIN && (fyM.chosen < 0 || fyM.chosen == TMD_FORYOU); /* (Rate a few only on For you itself, never a mood's picks, and only with enough watched titles left unmarked) */
-  if (ready && !fy.n && !tile) return 0; /* (nothing to show: no row) */
+  int onMood = fyM.chosen > TMD_FORYOU; if (ready && !fy.n && !tile && !onMood) return 0; /* (nothing to show: no row) */
   if (shownVer != taste_version()) { shownVer = taste_version(); nshown = 0; }
   float top = y; y += chips_draw(y) + 22; /* (the big For you pill is the row's name; the moods beside it) */
   if (!ready && !fy.n) { for (int c = 0; c < 4; c++) ph_box(PAD + c * (cw + gap), y, cw, ch, 14); return y + ch + 36 - top; } /* (the first picks on their way) */
+  if (!fy.n && onMood) { text_draw("Nada desse clima por aqui agora", PAD, y + 20, F_SMALL + 1, 500, WHITE_A(150), 0, SB_W - 2 * PAD, ALIGN_LEFT); return y + 100 - top; } /* (the pills stay: another can be taken) */
   if (!fy.n) { rate_card(app_rtl() ? SB_W - PAD - cw : PAD, y, cw, ch); return y + ch + 36 - top; } /* (no picks yet: Rate a few, alone, starts it) */
   int n = fy.n, rtl = app_rtl(); fyS.max = (n + tile) * (cw + gap) - gap + 2 * PAD - SB_W; if (fyS.max < 0) fyS.max = 0; scroll_tick(&fyS); ph_drag(0, y, SB_W, ch + 8, &fyS, 0);
   float st = (float)(app_now() - swapAt);

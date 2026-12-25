@@ -417,17 +417,18 @@ static void fill_item(Item *it, const Pick *p) {
   if (p->runtime) { char r[24]; snprintf(r, sizeof r, "%d min", p->runtime); cJSON_AddStringToObject(m, "runtime", r); } if (p->vote > 0) cJSON_AddNumberToObject(m, "imdbRating", roundf(p->vote * 10) / 10);
   sb_fill_item(it, m, p->ty == 's' ? "series" : "movie"); cJSON_Delete(m); }
 static int lib_watched_now(const char *id) { cJSON *l = lib_get(id); const cJSON *s = js_obj(l, "state"); return js_num(s, "overallTimeWatched", 0) > 5 * 60000.0 || js_num(s, "timesWatched", 0) > 0; }
+static int rowAnime; void taste_row_anime(int on) { rowAnime = on; }
 int taste_row(ItemList *out, int max) {
   memset(out, 0, sizeof *out); if (!SB_TASTE_ROW) return 0; TasteMoment M; taste_moment(&M); out->items = calloc((size_t)max + 1, sizeof(Item)); if (!out->items) return 0;
   int mood = M.chosen > TMD_FORYOU && M.chosen < TMD_MORE ? M.chosen : 0;
   /* For you: a specific call's title first */
-  if (!mood && M.call == 1) { ItemList cw; if (lib_cw_items(&cw) > 0) for (int i = 0; i < cw.n && !out->n; i++) { if (strcmp(cw.items[i].type, "series") || taste_hidden(cw.items[i].id) || strcmp(cw.items[i].id, callId)) continue; out->items[out->n++] = cw.items[i]; } itemlist_clear(&cw); }
-  if (!mood && M.call && callId[0] && M.call != 1) { cJSON *l = lib_get(callId); const Pick *p = pool_find(callId);
+  if (!rowAnime && !mood && M.call == 1) { ItemList cw; if (lib_cw_items(&cw) > 0) for (int i = 0; i < cw.n && !out->n; i++) { if (strcmp(cw.items[i].type, "series") || taste_hidden(cw.items[i].id) || strcmp(cw.items[i].id, callId)) continue; out->items[out->n++] = cw.items[i]; } itemlist_clear(&cw); }
+  if (!rowAnime && !mood && M.call && callId[0] && M.call != 1) { cJSON *l = lib_get(callId); const Pick *p = pool_find(callId);
     if (p && p->poster[0]) fill_item(&out->items[out->n++], p); else if (l && js_str(l, "poster", "")[0]) { Item it; memset(&it, 0, sizeof it); snprintf(it.id, sizeof it.id, "%s", callId); snprintf(it.type, sizeof it.type, "%s", js_str(l, "type", "movie")); snprintf(it.name, sizeof it.name, "%s", js_str(l, "name", "")); snprintf(it.poster, sizeof it.poster, "%s", js_str(l, "poster", "")); out->items[out->n++] = it; } }
   if (!npool) return out->n;
   /* the pool: For you's own picks and the reasons that rise inside it (Because, gems, new); a mood: only its own */
   TcItem *ti = calloc((size_t)npool + 1, sizeof *ti); int m = 0; double now = wall(); const cJSON *rest = store_node("tasteRest");
-  for (int i = 0; i < npool; i++) { const Pick *p = &pool[i]; if (!pick_ok(p, now, rest)) continue; if (mood && !(p->md & (1u << mood))) continue;
+  for (int i = 0; i < npool; i++) { const Pick *p = &pool[i]; if (!pick_ok(p, now, rest)) continue; if (mood && !(p->md & (1u << mood))) continue; if (rowAnime && (strcmp(p->lang, "ja") || !has_g(p->gen, p->ng, 16))) continue;
     int dup = 0; for (int k = 0; k < out->n && !dup; k++) dup = !strcmp(out->items[k].id, p->imdb); if (dup) continue;
     TcItem *t = &ti[m++]; t->idx = i; t->series = p->ty == 's'; t->runtime = p->runtime; t->ng = p->ng; memcpy(t->gen, p->gen, sizeof t->gen); t->score = pick_score(p); }
   if (mood == TMD_SURPRISE) for (int i = 0; i < m; i++) { const Pick *p = &pool[ti[i].idx]; ti[i].score = (p->vote - 6) / 4 + ((unsigned)(p->code * 2654435761u >> 20) % 100) / 100.0f; } /* (confident, off the usual order) */
@@ -435,7 +436,7 @@ int taste_row(ItemList *out, int max) {
   else for (int i = 1; i < m; i++) { TcItem v = ti[i]; int k = i - 1; while (k >= 0 && ti[k].score < v.score) { ti[k + 1] = ti[k]; k--; } ti[k + 1] = v; }
   if (!mood && timeMoment == TM_FAMILY) { int k = 0; for (int i = 0; i < m; i++) { const Pick *p = &pool[ti[i].idx]; if (!has_g(p->gen, p->ng, 27)) ti[k++] = ti[i]; } m = k; }
   for (int i = 0; i < m && out->n < max; i++) { fill_item(&out->items[out->n++], &pool[ti[i].idx]);
-    if (!mood && out->n == 5 && out->n < max && (today() % 3) == 0 && timeMoment != TM_NEWSERIES) { /* watch again: a loved film not seen for two years, every third day, sixth in For you */
+    if (!rowAnime && !mood && out->n == 5 && out->n < max && (today() % 3) == 0 && timeMoment != TM_NEWSERIES) { /* watch again: a loved film not seen for two years, every third day, sixth in For you */
       const cJSON *mk; cJSON_ArrayForEach(mk, marks()) { if (js_num(mk, "m", 0) != TASTE_LOVE || strcmp(js_str(mk, "ty", ""), "movie")) continue; cJSON *l = lib_get(mk->string); double t; if (!l || !js_str(l, "poster", "")[0] || lib_signal(l, &t) == 0 || !t || now - t < 730 * 86400.0) continue;
         Item it; memset(&it, 0, sizeof it); snprintf(it.id, sizeof it.id, "%s", mk->string); snprintf(it.type, sizeof it.type, "movie"); snprintf(it.name, sizeof it.name, "%s", js_str(l, "name", "")); snprintf(it.poster, sizeof it.poster, "%s", js_str(l, "poster", "")); out->items[out->n++] = it; break; } } }
   free(ti); out->total = out->n; return out->n; }

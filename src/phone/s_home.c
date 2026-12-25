@@ -39,9 +39,34 @@ static char keepUrl[600]; static int keepW, keepH, keepR, keepFit = 1;
 void ph_home_keep(void) { if (keepUrl[0] && keepW > 0) img_get_shaped(keepUrl, keepW, keepH, keepR, keepFit); }
 static int fb_of(const char *id);
 static int feat_keep(const Item *it) { return it->id[0] && (it->background[0] || it->poster[0]); }
+/* Lumen: Animes, Home's third kind (filter 3), the same page as Series and Movies: its rows from core/anix.c (behind, today,
+   continuations) and core/anime.c (TMDB's five) */
+#include "core/anix.h"
+#include "core/anime.h"
+#include "core/organize.h"
+#define NAN_ (3 + ANIME_ROWS)
+static ItemList anr[NAN_]; static double anrAt, anrFirst; static unsigned anrGen;
+static const char *an_title(int k) { static const char *const t[3] = { "Voc\xc3\xaa est\xc3\xa1 atrasado", "Hoje", "Continua\xc3\xa7\xc3\xb5""es que voc\xc3\xaa perdeu" }; return k < 3 ? t[k] : T(anime_title(k - 3)); }
+static void an_fill(void) { double now = app_now(); int full = !anrAt || now - anrAt > 60 || (anrGen != anix_gen() && now - anrAt > 0.6); static double q; if (!full && now - q < 1) return; q = now; if (full) { anrAt = now; anrGen = anix_gen(); }
+  for (int i = 0; i < NAN_; i++) { if (!full && (i < 3 || anr[i].n)) continue; ItemList l; int n = i == 0 ? anix_behind(&l) : i == 1 ? anix_today(&l) : i == 2 ? anix_sequels(&l) : anime_items(i - 3, &l); if (n > 0) { taste_hide_list(&l); if (!anrFirst && i >= 3) anrFirst = now; } if (n > 0 || i < 3) { itemlist_clear(&anr[i]); if (n > 0) anr[i] = l; } } }
+static int an_ready(void) { int k = 0; for (int i = 3; i < NAN_; i++) k += anr[i].n > 0; return k >= 4 || (anrFirst > 0 && app_now() - anrFirst > 1.5); }
+/* what is an anime, kept once known (the details' own cache is small: asked of it each time, a title would come and go) */
+static struct { char id[24], type[16]; int st; } AV[256]; static int nAV; /* st 1 asked, 2 yes, 3 no */
+static void an_meta(cJSON *m, void *ud) { int k = (int)(intptr_t)ud; if (m && k < nAV && AV[k].id[0]) AV[k].st = sfilter_is_anime(AV[k].type, AV[k].id) ? 2 : 3; }
+static int an_is(const Item *it) { if (!strcmp(it->type, "anime")) return 1; if (strncmp(it->id, "tt", 2) || strlen(it->id) > 23) return sfilter_is_anime(it->type, it->id);
+  int k = 0; while (k < nAV && strcmp(AV[k].id, it->id)) k++; if (k < nAV && AV[k].st > 1) return AV[k].st == 2;
+  for (int i = 0; i < NAN_; i++) for (int q = 0; q < anr[i].n; q++) if (!strcmp(anr[i].items[q].id, it->id)) return 1;
+  if (k == nAV) { if (nAV == 256) return sfilter_is_anime(it->type, it->id); nAV++; snprintf(AV[k].id, sizeof AV[k].id, "%.23s", it->id); snprintf(AV[k].type, sizeof AV[k].type, "%s", it->type); AV[k].st = 1; if (!sb_meta_cached(it->type, it->id)) sb_meta(it->type, it->id, an_meta, (void *)(intptr_t)k); }
+  const cJSON *m = sb_meta_cached(it->type, it->id); if (m) AV[k].st = sfilter_is_anime(it->type, it->id) ? 2 : 3; return AV[k].st == 2; }
+static int an_catalog(const CatalogDef *d) { if (!strcmp(d->type, "anime")) return 1; char s[400]; snprintf(s, sizeof s, "%s %.280s", d->title, d->path); for (char *c = s; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32; return strstr(s, "anime") || strstr(s, "kitsu"); }
+static int kind_item(int f, const Item *it) { return f == 0 ? 1 : f == 3 ? an_is(it) : !strcmp(it->type, f == 1 ? "series" : "movie"); }
+static int kind_row(int f, const CatalogDef *d) { return f == 0 ? 1 : f == 3 ? an_catalog(d) : !strcmp(d->type, f == 1 ? "series" : "movie"); }
 static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs: the first titles of its rows, in turn */
   if (F.n) return; int at[MAXR] = { 0 }, any = 1;
-  while (F.n < NFEAT && any) { any = 0; for (int i = 0; i < b->n && F.n < NFEAT; i++) { HRow *r = &b->rows[i]; if (!r->got) continue; if (b->filter && strcmp(r->def.type, b->filter == 1 ? "series" : "movie")) continue; /* (Series or Movies chosen: only those) */
+  if (b->filter == 3) while (F.n < NFEAT && any) { any = 0; for (int i = 3; i < NAN_ && F.n < NFEAT; i++) { while (at[i] < anr[i].n && !feat_keep(&anr[i].items[at[i]])) at[i]++;
+      if (at[i] < anr[i].n) { const Item *c = &anr[i].items[at[i]++]; int dup = 0; for (int k = 0; k < F.n; k++) dup |= !strcmp(F.it[k].id, c->id); if (!dup) { F.it[F.n] = *c; F.it[F.n++].tag[0] = 0; } any = 1; } } }
+  if (b->filter == 3) any = 0;
+  while (F.n < NFEAT && any) { any = 0; for (int i = 0; i < b->n && F.n < NFEAT; i++) { HRow *r = &b->rows[i]; if (!r->got) continue; if (!kind_row(b->filter, &r->def)) continue; /* (Series or Movies chosen: only those) */
       while (at[i] < r->list.n && !feat_keep(&r->list.items[at[i]])) at[i]++;
       if (at[i] < r->list.n) { const Item *c = &r->list.items[at[i]++]; int dup = 0; for (int k = 0; k < F.n; k++) if (!strcmp(F.it[k].id, c->id)) dup = 1; if (!dup) F.it[F.n++] = *c; any = 1; } } }
   /* Lumen (as FlickTrove): the first page is the pick of the day, one of your For you titles, the same all day */
@@ -221,7 +246,7 @@ static void load(Board *b, int disc) { adSig = sb_addons_sig();
   for (int i = 0; i < n; i++) { b->rows[i].def = defs[i]; b->rows[i].retries = 0; b->rows[i].retryAt = 0; sb_catalog(&b->rows[i].def, got_row, (void *)(uintptr_t)((disc << 24) | (i << 8) | (b->gen & 255))); }
   lib_rows(b); home_order(b); b->fr = -1; (void)disc; F.n = 0; b->loadAt = app_now(); b->waitTold = 0; fprintf(stderr, "[home] %d rows asked\n", n);
 }
-static const Item *hero_item(Board *b) { for (int i = 0; i < b->n; i++) if (b->rows[i].list.n > 0 && (b->filter == 0 || !strcmp(b->rows[i].def.type, b->filter == 1 ? "series" : "movie"))) { b->heroRow = i; return &b->rows[i].list.items[0]; } return NULL; }
+static const Item *hero_item(Board *b) { for (int i = 0; i < b->n; i++) if (b->rows[i].list.n > 0 && kind_row(b->filter, &b->rows[i].def)) { b->heroRow = i; return &b->rows[i].list.items[0]; } return NULL; }
 #include "core/anime.h"
 #include "core/toprows.h"
 #include "core/releases.h"
@@ -230,8 +255,9 @@ static const Item *hero_item(Board *b) { for (int i = 0; i < b->n; i++) if (b->r
 static ItemList *own_row(int k) { static ItemList l[3]; static double at[3]; if (!at[k] || app_now() - at[k] > 2) { at[k] = app_now(); ItemList n; int c = k == 0 ? top10_items(&n) : k == 1 ? releases_items(&n) : later_items(&n); itemlist_clear(&l[k]); if (c > 0) l[k] = n; } return &l[k]; }
 void board_anime_ready(void) { } /* (the TV rebuilds its Anime page; here the row reads it each time) */
 static ItemList *anime_row_k(int k) { static ItemList al[2]; static double at[2]; if (!at[k] || app_now() - at[k] > 2) { at[k] = app_now(); ItemList n; if (anime_items(k, &n) > 0) { itemlist_clear(&al[k]); al[k] = n; } } return &al[k]; }
+static ItemList cwF, upF; /* (Continue Watching and Upcoming of the kind chosen) */
 static ItemList *anime_row(void) { return anime_row_k(0); }
-static const Item *focused_item(void) { Board *b = me(); if (b->fr == -6) { extern const Item *ph_foryou_item(int); return ph_foryou_item(b->fi); } if (b->fr == -5) { ItemList *al = anime_row(); return b->fi < al->n ? &al->items[b->fi] : NULL; } if (b->fr <= -8 && b->fr >= -10) { ItemList *ow = own_row(-8 - b->fr); return b->fi < ow->n ? &ow->items[b->fi] : NULL; } if (b->fr == -7) { ItemList *aw = anime_row_k(1); return b->fi < aw->n ? &aw->items[b->fi] : NULL; } if (b->fr == -2) return b->cw.n > b->fi ? &b->cw.items[b->fi] : NULL; if (b->fr == -4) return b->up.n > b->fi ? &b->up.items[b->fi] : NULL; if (b->fr == -3) return hero_item(b); if (b->fr >= 0 && b->fr < b->n && b->fi < b->rows[b->fr].list.n) return &b->rows[b->fr].list.items[b->fi]; return NULL; }
+static const Item *focused_item(void) { Board *b = me(); if (b->fr <= -20 && b->fr > -20 - NAN_) { ItemList *l = &anr[-20 - b->fr]; return b->fi < l->n ? &l->items[b->fi] : NULL; } if (b->fr == -11) return b->fi < upF.n ? &upF.items[b->fi] : NULL; if (b->fr == -12) return b->fi < cwF.n ? &cwF.items[b->fi] : NULL; if (b->fr == -6) { extern const Item *ph_foryou_item(int); return ph_foryou_item(b->fi); } if (b->fr == -5) { ItemList *al = anime_row(); return b->fi < al->n ? &al->items[b->fi] : NULL; } if (b->fr <= -8 && b->fr >= -10) { ItemList *ow = own_row(-8 - b->fr); return b->fi < ow->n ? &ow->items[b->fi] : NULL; } if (b->fr == -7) { ItemList *aw = anime_row_k(1); return b->fi < aw->n ? &aw->items[b->fi] : NULL; } if (b->fr == -2) return b->cw.n > b->fi ? &b->cw.items[b->fi] : NULL; if (b->fr == -4) return b->up.n > b->fi ? &b->up.items[b->fi] : NULL; if (b->fr == -3) return hero_item(b); if (b->fr >= 0 && b->fr < b->n && b->fi < b->rows[b->fr].list.n) return &b->rows[b->fr].list.items[b->fi]; return NULL; }
 static void focus(int r, int i) { Board *b = me(); b->fr = r; b->fi = i; const Item *it = focused_item(); if (it) { accent_tint_fetch(it->id, it->poster, it->logo); ph_logo_ahead(it); } } /* the title's colour is on its way before its page opens */
 static void hero_act(int a, int b2) { (void)b2; Board *b = me(); const Item *it = hero_item(b); if (!it) return;
   if (a == 1) { if (!strcmp(it->type, "series")) { DetailParams p; memset(&p, 0, sizeof p); p.it = *it; p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); } else ph_streams_show(it, it->id, NULL); }
@@ -242,7 +268,7 @@ static void cat_pick(int i) { Board *b = me(); if (i >= 0 && i < b->n) { scroll_
 static void cats_act(int a, int b2);
 static int fAll; /* (Series or Movies chosen: an "All" chip first, back to everything) */
 static void filter_set(int i, int b2) { (void)b2; Board *b = me(); int nf = fAll ? i : i + 1; if (nf == b->filter) return; b->swDir = nf > b->filter ? 1 : -1; b->filter = nf; timer_start(&b->sw, 0.34f); }
-static void ctx_act(int i, int b2) { if (fAll) { if (i == 0) { filter_set(0, b2); return; } i--; } if (i == 2) { app_go(SCR_ANIME, NULL, 0); return; } if (i == 3) { ph_roleta_open(); return; } if (i == 4) cats_act(0, 0); else filter_act(i + 1, b2); }
+static void ctx_act(int i, int b2) { if (fAll) { if (i == 0) { filter_set(0, b2); return; } i--; } if (me()->filter == 3 && (i == 3 || i == 4)) { extern void ph_anime_page(int); ph_anime_page(i - 3); app_go(SCR_ANIME, NULL, 0); return; } if (i == (me()->filter == 3 ? 5 : 3)) { ph_roleta_open(); return; } if (i > 3) cats_act(0, 0); else filter_act(i + 1, b2); }
 static void cats_act(int a, int b2) { (void)a; (void)b2; Board *b = me(); const char *names[14]; static char buf[14][96]; int n = 0; for (int i = 0; i < b->n && n < 14; i++) { snprintf(buf[n], sizeof buf[n], "%s", T(b->rows[i].def.title)); names[n] = buf[n]; n++; } choices_open(T("Categories"), names, n, -1, cat_pick); }
 
 static void enter(const void *params) { (void)params; Board *b = me(); bg_clear(); if (!b->n || b->lib != lib_version() || (adSig && sb_addons_sig() != adSig)) load(b, 0); /* (made with other addons on: a switch or a toggle while away, its catalogs asked again) */ else lib_rows(b); { extern int app_entered_by_swipe; if (app_entered_by_swipe) b->in.on = 0; else timer_start(&b->in, 0.4f); } } /* swiped back to: already in place */
@@ -258,7 +284,7 @@ static void draw(void) {
   { static Tween allT; static int seen; if (!seen) { seen = 1; tween_set(&allT, b->filter != 0); } /* the All chip: grows in beside Series when one is chosen, shrinks away (lit, as chosen) when All is */
     tween_to(&allT, b->filter != 0 ? 1 : 0, 0.3f, EASE_WEB); tween_tick(&allT, phDt);
     fAll = b->filter != 0 || allT.v > 0.01f; ctx_row(ctx_act); if (fAll) ctx_add_k(T("All"), b->filter == 0, allT.v); }
-  ctx_add(T("Series"), b->filter == 1); ctx_add(T("Movies"), b->filter == 2); ctx_add("Animes", 0); ctx_add("Roleta", 0); if (b->n) ctx_add(T("Categories"), 0); ctx_slide(filter_set, fAll ? 3 : 2); ctx_scrolled(b->v.pos);
+  ctx_add(T("Series"), b->filter == 1); ctx_add(T("Movies"), b->filter == 2); ctx_add("Animes", b->filter == 3); if (b->filter == 3) { ctx_add("Calend\xc3\xa1rio", 0); ctx_add("Temporadas", 0); } ctx_add("Roleta", 0); if (b->n && b->filter != 3) ctx_add(T("Categories"), 0); ctx_slide(filter_set, fAll ? 4 : 3); if (b->filter == 3) an_fill(); ctx_scrolled(b->v.pos);
   const Item *hi = disc ? NULL : hero_item(b);
   if (!disc) {
     float hh = SB_W * 0.86f + INS_T; char buf[600];
@@ -286,25 +312,29 @@ static void draw(void) {
     y += hh + 30; }
   else { int ready = 0, total = 0; for (int i = 0; i < b->n; i++) { total++; ready += b->rows[i].got; }
     { static int fWas; if (fWas != b->filter) { fWas = b->filter; feat_switch(); } } /* (another choice: the spotlight's titles taken again, of that kind) */
-    if (!F.n && (ready >= 2 || (total && ready == total))) feat_from_rows(b); y += feat_draw(y) + 24; } /* the spotlight across the top, from the first rows that came */
+    if (!F.n && (b->filter == 3 ? an_ready() : ready >= 2 || (total && ready == total))) feat_from_rows(b); y += feat_draw(y) + 24; } /* the spotlight across the top, from the first rows that came */
   float sk = b->sw.on ? ease_apply(EASE_OUT, timer_x(&b->sw)) : 1; gfx_opacity_push((0.3f + 0.7f * in) * (0.2f + 0.8f * sk)); gfx_offset_push(110 * b->swDir * (1 - sk), 0);
   if (b->ordKey != lay_key()) home_order(b); /* (the order changed: Settings, another device, a switch of profile) */
-  int waiting = 0;
-  for (int oi = 0; oi < b->nord; oi++) { int o = b->ord[oi];
+  int waiting = 0, anDrawn = b->filter != 3;
+  for (int oi = 0; oi <= b->nord; oi++) { int o = oi < b->nord ? b->ord[oi] : -5; if (oi == b->nord && anDrawn) break; /* (its rows hidden from Home's order: Animes still has them, last) */
     if (o == -2) { /* Continue Watching, always: with Series or Films picked, only that kind */
-      static ItemList cwF; static int fKey = -1, fN = -1; static const Item *fP;
-      if (fKey != b->filter || fN != b->cw.n || fP != b->cw.items) { fKey = b->filter; fN = b->cw.n; fP = b->cw.items; itemlist_clear(&cwF); cwF.items = calloc(b->cw.n ? b->cw.n : 1, sizeof(Item)); cwF.n = 0;
-        for (int i = 0; i < b->cw.n; i++) if (b->filter == 0 || !strcmp(b->cw.items[i].type, b->filter == 1 ? "series" : "movie")) cwF.items[cwF.n++] = b->cw.items[i]; }
-      { static float cwK = -1; if (cwF.n > 0) b->lastY[0] = y + b->v.pos; y += row_draw_k(T("Continue Watching"), b->filter ? &cwF : &b->cw, 1, y, &b->cws, -2, focus, b->fr == -2 ? b->fi : -1, &cwK); }
+      static int fKey = -1, fN = -1; static const Item *fP; static double fAt;
+      if (fKey != b->filter || (b->filter == 3 && app_now() - fAt > 1.5) || fN != b->cw.n || fP != b->cw.items) { fKey = b->filter; fN = b->cw.n; fP = b->cw.items; fAt = app_now(); itemlist_clear(&cwF); cwF.items = calloc(b->cw.n ? b->cw.n : 1, sizeof(Item)); cwF.n = 0;
+        for (int i = 0; i < b->cw.n; i++) if (kind_item(b->filter, &b->cw.items[i])) cwF.items[cwF.n++] = b->cw.items[i]; }
+      { static float cwK = -1; if (cwF.n > 0) b->lastY[0] = y + b->v.pos; y += row_draw_k(T("Continue Watching"), b->filter ? &cwF : &b->cw, 1, y, &b->cws, b->filter ? -12 : -2, focus, b->fr == (b->filter ? -12 : -2) ? b->fi : -1, &cwK); }
       { static float ltK = -1; static Scroll ltS; ItemList *lt = own_row(2); if (!b->filter) y += row_draw_k("Ver depois", lt, 0, y, &ltS, -10, focus, b->fr == -10 ? b->fi : -1, &ltK); } continue; }
     if (o == -6) { extern float ph_foryou_row(float, HitFn, int, int, int); if (b == &B[0] && SB_TASTE_ROW) y += ph_foryou_row(y, focus, -6, b->fr == -6 ? b->fi : -1, b->filter); continue; } /* For you: Taste's picks for now */
+    if (o == -5 && b->filter == 3) { if (anDrawn) continue; anDrawn = 1; static float k[NAN_]; static Scroll s[NAN_]; static int ks; if (!ks) { ks = 1; for (int i = 0; i < NAN_; i++) k[i] = -1; } int got = 0;
+      for (int i = 0; i < NAN_; i++) { got += anr[i].n; y += row_draw_k(an_title(i), &anr[i], i < 3 || anime_wide(i - 3), y, &s[i], -20 - i, focus, b->fr == -20 - i ? b->fi : -1, &k[i]); } if (!got) waiting++; continue; }
     if (o == -5) { { static float tpK = -1; static Scroll tpS; if (!b->filter) y += row_draw_k("Top 10 de hoje", own_row(0), 0, y, &tpS, -8, focus, b->fr == -8 ? b->fi : -1, &tpK); }
       { static float rlK = -1; static Scroll rlS; if (!b->filter) y += row_draw_k("Lan\xc3\xa7""amentos", own_row(1), 0, y, &rlS, -9, focus, b->fr == -9 ? b->fi : -1, &rlK); }
       static float anK = -1; static Scroll anS; ItemList *al = anime_row(); if (b->filter != 2 && al->n) y += row_draw_k(T("Popular anime"), al, 0, y, &anS, -5, focus, b->fr == -5 ? b->fi : -1, &anK);
       { static float awK = -1; static Scroll awS; ItemList *aw = anime_row_k(1); if (b->filter != 2 && aw->n) y += row_draw_k(T("New episodes this week"), aw, 1, y, &awS, -7, focus, b->fr == -7 ? b->fi : -1, &awK); } continue; } /* (and the week's episodes, their day on the card) */ /* Lumen celular: Animes in Live TV's place (no TV on the phone) */
+    if (o == -4 && b->filter == 3) { static float uaK = -1; static double at; if (app_now() - at > 1.5) { at = app_now(); itemlist_clear(&upF); upF.items = calloc((size_t)b->up.n + 1, sizeof(Item)); upF.n = 0; if (upF.items) for (int i = 0; i < b->up.n; i++) if (an_is(&b->up.items[i])) upF.items[upF.n++] = b->up.items[i]; }
+      y += row_draw_k(T("Upcoming episodes"), &upF, 1, y, &b->ups, -11, focus, b->fr == -11 ? b->fi : -1, &uaK); continue; }
     if (o == -4) { static float upK = -1; if (b->filter != 2) y += row_draw_k(T("Upcoming episodes"), &b->up, 1, y, &b->ups, -4, focus, b->fr == -4 ? b->fi : -1, &upK); continue; } /* the library's series airing in the next two weeks */
     if (o < 0 || o >= b->n) continue; int i = o; HRow *r = &b->rows[i]; b->lastY[i + 2] = y + b->v.pos - INS_T - 20;
-    if (b->filter && strcmp(r->def.type, b->filter == 1 ? "series" : "movie")) continue;
+    if (!kind_row(b->filter, &r->def)) continue;
     if (!r->got) { waiting++; continue; }
     char t[200]; snprintf(t, sizeof t, "%s", T(r->def.title)); y += row_draw(t, &r->list, 0, y, &r->s, i, focus, b->fr == i ? b->fi : -1); row_more(b, i); }
   gfx_offset_pop();

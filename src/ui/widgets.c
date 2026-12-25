@@ -326,7 +326,7 @@ static int card_body(const Item *it, const CardPrep *cp, float x, float y, float
   gfx_clip_push(x, y, w, h);
   if (shown < 0) { gfx_clip_pop(); card_standin(it, x, y, w, h, CARD_R, wide, 0); gfx_clip_push(x, y, w, h); } /* the art failed: its stand-in, never an empty card */
   int cat = wide && cp->cat; if (cat) wide = 0; /* (#116: a landscape catalog's card: 16:9, otherwise a poster's, its marks and no name over it) */
-  if (label && !wide) { float lh = text_line_height(25), gh = 34 + lh + 13; gfx_rrect_v(x, y + h - gh, w, gh, 0, BLACK_A(0), BLACK_A(235)); text_draw(it->name, app_rtl() ? x + w - 15 : x + 15, y + h - 13 - lh, 25, 600, WHITE_A(255), 0, w - 30, ALIGN_START); }
+  if (label && !wide) { float lh = text_line_height(25), gh = 34 + lh + 13; gfx_rrect_v(x, y + h - gh, w, gh, CARD_R, BLACK_A(0), BLACK_A(235)); text_draw(it->name, app_rtl() ? x + w - 15 : x + 15, y + h - 13 - lh, 25, 600, WHITE_A(255), 0, w - 30, ALIGN_START); }
   /* on a poster: watched, a disc with a check, always in the top corner; saved to the Library (not on the Library's own
      page) a disc of the same make with a bookmark, beside it: the accent lit from above, a fine light edge, a soft
      shadow, the marks in the accent's own contrast colour */
@@ -340,7 +340,7 @@ static int card_body(const Item *it, const CardPrep *cp, float x, float y, float
 #endif
 #ifdef SB_PHONE
   if (!wide && it->progress > 0.01f && it->progress < 0.995f) { float bw = w - 24, pw = bw * it->progress, ly = y + h - 10 - 5; /* a poster partway watched: the same inset line as Continue Watching's, at its foot */
-    gfx_rrect_v(x, y + h - 34, w, 34, 0, BLACK_A(0), BLACK_A(150)); gfx_rrect(x + 12, ly, bw, 5, 2.5f, WHITE_A(70)); if (pw >= 1) gfx_rrect(app_rtl() ? x + 12 + bw - pw : x + 12, ly, pw, 5, 2.5f, col_mix(ACC, 0xffffffffu, 0.2f)); }
+    gfx_rrect_v(x, y + h - 34, w, 34, CARD_R, BLACK_A(0), BLACK_A(150)); gfx_rrect(x + 12, ly, bw, 5, 2.5f, WHITE_A(70)); if (pw >= 1) gfx_rrect(app_rtl() ? x + 12 + bw - pw : x + 12, ly, pw, 5, 2.5f, col_mix(ACC, 0xffffffffu, 0.2f)); }
 #endif
   if (live_type(it->type)) { /* a channel: LIVE, small, on dark glass in the top corner */
     static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 20, 800, 1.2f); }
@@ -349,7 +349,7 @@ static int card_body(const Item *it, const CardPrep *cp, float x, float y, float
   if (wide) {
     /* the name over a fade (12 15 26 padding: the inset progress line sits under it), the time left in a chip */
     float lh = text_line_height(26), gh = 12 + lh + 26;
-    gfx_rrect_v(x, y + h - gh, w, gh, 0, BLACK_A(0), BLACK_A(224));
+    gfx_rrect_v(x, y + h - gh, w, gh, CARD_R, BLACK_A(0), BLACK_A(224)); /* (its foot round as the card: square, it showed at the corners) */
     text_draw(cp->lbl, app_rtl() ? x + w - 15 : x + 15, y + h - 26 - lh, 26, 600, WHITE_A(255), 0, w - 30, ALIGN_START);
     if (cp->left[0]) { float tw = cp->leftW, th = 10 + text_line_height(22), bx = app_rtl() ? x + 12 : x + w - 12 - tw;
       gfx_rrect(bx, y + 12, tw, th, 11, RGBA(12, 11, 17, 199)); text_draw(cp->left, bx + 13, y + 12 + 5, 22, 700,
