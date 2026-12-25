@@ -155,6 +155,8 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
       gfx_rrect(rx, ry, rw, rh, 22, best ? col_alpha(ACC, 0.18f) : WHITE_A(pk > 0 ? (int)(10 + 20 * pk) : 8)); if (best) gfx_ring(rx, ry, rw, rh, 22, 1.5f, col_alpha(ACC2, 0.7f));
       /* its name, then its tags on the same line (never over the words) */
       float x = rx + 20, y1 = ry + 22, nw = text_draw(si.name, x, y1 + 18 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 800, WHITE_A(best ? 255 : 240), 0, iw - 200, ALIGN_START); x += nw + 14;
+      { char inf[1600], hd[48]; best_stream_info(s2, inf, sizeof inf); best_hdr_of(inf, hd, sizeof hd); const char *q[2] = { best_res_of(inf), hd }; /* Lumen: its quality, from what the addon wrote */
+        for (int z = 0; z < 2; z++) { if (!q[z] || !*q[z]) continue; float bw = text_width(q[z], F_TINY, 800, 0) + 20; if (x + bw > rx + 20 + iw) break; gfx_rrect(x, y1 + 3, bw, 30, 8, WHITE_A(26)); gfx_ring(x, y1 + 3, bw, 30, 8, 1, WHITE_A(60)); text_draw(q[z], x + 10, y1 + 18 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, WHITE_A(235), 0, 0, ALIGN_LEFT); x += bw + 8; } }
       if (s2->p2p) { float bw = text_width("P2P", F_TINY, 800, 0.5f) + 20; gfx_rrect(x, y1 + 3, bw, 30, 15, col_alpha(ACC, 0.4f)); text_draw("P2P", x + 10, y1 + 18 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, ACC3, 0.5f, 0, ALIGN_LEFT); x += bw + 8; }
       if (best) { const char *bl = T("Best fit"); float bw = text_width(bl, F_TINY, 800, 0) + 20; gfx_rrect(x, y1 + 3, bw, 30, 15, ACC); text_draw(bl, x + 10, y1 + 18 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, ACC_FG, 0, 0, ALIGN_LEFT); }
       float ty2 = y1 + 46; if (nt) { text_draw_wrapped(si.title, rx + 20, ty2, iw, 4, F_TINY + 1, 500, WHITE_A(200), 0, ALIGN_START, lh); ty2 += nt * lh; }

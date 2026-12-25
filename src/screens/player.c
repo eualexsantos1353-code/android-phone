@@ -2738,6 +2738,14 @@ static void play_av(char *hdr, size_t hc, char *codec, size_t cc, char *chs, siz
       if (!strcmp(out, "E-AC3")) snprintf(out, sizeof out, "EAC3");
       if (strcmp(nm, out)) { static char said[48]; static double saidAt; snprintf(codec, cc, "%s \xe2\x86\x92 %s", nm, out); if (strcmp(said, codec) || saidAt != P.openedAt) { snprintf(said, sizeof said, "%s", codec); saidAt = P.openedAt; /* (once a film) */ fprintf(stderr, "[player] info line: sound %s %s (converted here)\n", codec, chs); } } } }
 }
+/* Lumen: the quality of what is really playing, as short tags one per slot ("4K", "Dolby Vision", "Dolby Atmos" / "5.1"):
+   the resolution from the decoded picture, never from the file's name; HDR left out when the device says there is none */
+int player_quality(char out[3][32]) {
+  int n = 0; if (P.isTrailer) return 0; const char *r = res_of_video(video_width(), video_height()); if (!*r) return 0; snprintf(out[n++], 32, "%s", r);
+  char hdr[32], codec[48], chs[8], vh[32] = ""; play_av(hdr, sizeof hdr, codec, sizeof codec, chs, sizeof chs); int known = video_hdr(vh, sizeof vh) && vh[0];
+  if (hdr[0] && !(known && !strcasecmp(vh, "none"))) { if (!strncmp(hdr, "Dolby Vision", 12)) hdr[12] = 0; snprintf(out[n++], 32, "%s", hdr); }
+  if (strstr(codec, "Atmos")) snprintf(out[n++], 32, "Dolby Atmos"); else if (chs[0] && strcmp(chs, "2.0")) snprintf(out[n++], 32, "%s", chs);
+  return n; }
 static void info_update(void) {
   if (P.isTrailer) { P.nchip = 0; return; }
   char key[256]; static char hdr[32], codec[48], chs[8]; static double avAt; double tn = now_(); /* (the decoder tells its HDR and track after the first picture: asked twice a second, not every frame) */

@@ -484,31 +484,41 @@ static void panel_draw(void) {
   if (panA.to > 0.5f && !player_tray_kind() && panel >= 1 && panel <= 4) { panel = 0; tween_to(&panA, 0, 0.22f, EASE_CSS_EASE); } /* the player put its list away (a source chosen, the film over) */
 }
 
-/* ---- the viewer notice, as on the TV: as the picture first runs, IMDb's Parents Guide read as an age and what for,
-   for 6 s, controls or not: one small glass pill, the age in an accent badge, each reason with three dots for how much
-   (amber when severe), coming in one after the other; top left, under the title while the controls show ---- */
-static struct { ParGuide g; int age; unsigned sess; double at; char id[SB_ID]; Tween a; } PGN;
+/* ---- the viewer notice (Lumen: the owner's picture): as the picture first runs, IMDb's Parents Guide for 6 s, controls
+   or not: a white bar at the left that grows down, and one line for each reason, its level in words, the strongest first;
+   nothing behind it but a soft shadow; top left, under the title while the controls show ---- */
+static struct { ParGuide g; unsigned sess; double at; char id[SB_ID]; Tween a; } PGN;
 static void on_pgn(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != PGN.sess || !g || !g->n || !player_live()) return;
-  int sev = 0, mod = 0; for (int i = 0; i < g->n; i++) { sev += g->lvl[i] == PG_SEVERE; mod += g->lvl[i] == PG_MODERATE; }
-  PGN.g = *g; PGN.age = sev >= 3 ? 18 : sev ? 16 : mod ? 13 : 7; PGN.at = app_now(); }
+  PGN.g = *g; PGN.at = app_now(); }
+/* Lumen: the quality playing (4K, HDR, the sound), as the film starts: small outlined tags at the top right for 6 s, with the
+   notice at the left; shown for a title IMDb says nothing about too */
+static void quality_draw(float osd, const char *id) {
+  extern int player_quality(char out[3][32]); static struct { char id[SB_ID], tag[3][32]; int n; double liveAt, at; Tween a; } Q;
+  if (strcmp(id, Q.id)) { memset(&Q, 0, sizeof Q); snprintf(Q.id, sizeof Q.id, "%s", id); }
+  if (!Q.at && id[0] && player_live() && !player_is_trailer()) { if (!Q.liveAt) Q.liveAt = app_now(); if (app_now() - Q.liveAt > 0.8 && (Q.n = player_quality(Q.tag)) > 0) Q.at = app_now(); } /* (a moment for the decoder to say its HDR and sound) */
+  int on = Q.at > 0 && app_now() - Q.at < 6.0 && !panel && posA.to < 0.5f; tween_to(&Q.a, on ? 1 : 0, 0.5f, EASE_CSS_EASE); tween_tick(&Q.a, phDt); if (Q.a.v < 0.004f) return;
+  float k0 = SB_H / 1080.0f, h = 46 * k0, x = SB_W - 166 * k0, y = 45 * k0 + osd * 140; int px = (int)(26 * k0 + 0.5f); if (px < 18) px = 18;
+  gfx_opacity_push(Q.a.v); for (int i = Q.n - 1; i >= 0; i--) { float w = text_width(Q.tag[i], px, 700, 0) + 24; x -= w; gfx_rrect(x, y, w, h, 8, BLACK_A(90)); gfx_ring(x, y, w, h, 8, 1.5f, WHITE_A(150));
+    text_draw(Q.tag[i], x + w / 2, y + (h - text_line_height(px)) / 2, px, 700, WHITE_A(235), 0, 0, ALIGN_CENTER); x -= 10; } gfx_opacity_pop(); }
 static void notice_draw(float osd) {
-  extern const char *player_title_id(void); const char *id = player_title_id();
+  extern const char *player_title_id(void); const char *id = player_title_id(); quality_draw(osd, id);
   if (strcmp(id, PGN.id)) { snprintf(PGN.id, sizeof PGN.id, "%s", id); PGN.at = 0; PGN.g.n = 0; PGN.sess++; tween_set(&PGN.a, 0); }
   static unsigned asked; if (asked != PGN.sess && player_live() && !player_is_trailer() && !strncmp(id, "tt", 2)) { asked = PGN.sess; parental_get(id, on_pgn, (void *)(uintptr_t)PGN.sess); } /* asked as the picture comes */
   int on = PGN.at > 0 && app_now() - PGN.at < 6.0 && !panel && posA.to < 0.5f; /* (never under the Position or Size bar) */ tween_to(&PGN.a, on ? 1 : 0, on ? 0.5f : 0.55f, EASE_CSS_EASE); tween_tick(&PGN.a, phDt); if (PGN.a.v < 0.004f) return;
-  float t = (float)(app_now() - PGN.at), h = 50, x = 40 + (1 - PGN.a.v) * -14, y = 24 + osd * (96 + 8 + 36 + 22); /* the controls up: under the title's logo and its line, out of their way */ char ag[8]; snprintf(ag, sizeof ag, "%d+", PGN.age);
-  float nw[PG_CATS]; for (int c = 0; c < PG_CATS; c++) nw[c] = text_width(parental_cat_name(c), 21, 600, 0);
-  float bw = text_width(ag, 24, 800, 0) + 22, w = 8 + bw + 14; for (int i = 0; i < PGN.g.n; i++) w += nw[PGN.g.cat[i]] + 8 + 2 * 10 + 7 + (i + 1 < PGN.g.n ? 18 : 16);
-  float fitK = w > SB_W - 80 - (osd > 0.5f ? 0 : 0) ? (SB_W - 80) / w : 1; gfx_scale_push(fitK, fitK, x, y); /* never cut by the screen's edge: smaller when long */
-  gfx_opacity_push(PGN.a.v); gfx_rrect(x, y, w, h, h / 2, RGBA(10, 12, 22, 160)); gfx_ring(x, y, w, h, h / 2, 1.5f, WHITE_A(46));
-  float bx = x + 7, by = y + 7; gfx_rrect(bx, by, bw, h - 14, (h - 14) / 2, col_alpha(ACC | 0xff000000u, 0.45f)); text_draw(ag, bx + bw / 2, by + (h - 14 - text_line_height(24)) / 2, 24, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
-  float rx = bx + bw + 14, ry = y + (h - text_line_height(21)) / 2, cy = y + h / 2;
-  for (int i = 0; i < PGN.g.n; i++) { float k = clampf((t - 0.25f - i * 0.12f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); int c = PGN.g.cat[i], lv = PGN.g.lvl[i];
-    if (k > 0.004f) { gfx_opacity_push(k); text_draw(parental_cat_name(c), rx, ry, 21, 600, WHITE_A(225), 0, 0, ALIGN_LEFT);
-      for (int d = 0; d < 3; d++) gfx_circle(rx + nw[c] + 8 + 3.5f + d * 10, cy, 3.5f, d < lv ? (lv == PG_SEVERE ? RGB(0xf0, 0xb9, 0x4a) : WHITE_A(220)) : WHITE_A(55));
-      gfx_opacity_pop(); }
-    rx += nw[c] + 8 + 2 * 10 + 7 + 18; }
-  gfx_opacity_pop(); gfx_scale_pop();
+  static const char *const NAME[PG_CATS] = { "Nudity", "Violence", "Obscene language", "Alcohol and drugs", "Frightening" }, *const LVL[4] = { "", "Mild", "Moderate", "Severe" };
+  static const int ORD[PG_CATS] = { PG_NUDITY, PG_PROFANITY, PG_DRUGS, PG_FRIGHT, PG_VIOLENCE };
+  int cat[PG_CATS], lv[PG_CATS], n = 0; for (int l = PG_SEVERE; l >= PG_MILD; l--) for (int o = 0; o < PG_CATS; o++) for (int i = 0; i < PGN.g.n; i++) if (PGN.g.cat[i] == ORD[o] && PGN.g.lvl[i] == l && n < PG_CATS) { cat[n] = ORD[o]; lv[n++] = l; }
+  if (!n) return;
+  float k0 = SB_H / 1080.0f, row = 57 * k0, bw = 8 * k0, gap = 29 * k0, h = n * row - 9 * k0, x = 166 * k0, y = 45 * k0 + osd * (96 + 8 + 36 + 22), t = (float)(app_now() - PGN.at); int px = (int)(32 * k0 + 0.5f); if (px < 20) px = 20;
+  if (y + h > SB_H - 20) y = SB_H - 20 - h;
+  gfx_opacity_push(PGN.a.v); float gr = clampf(t / 0.45f, 0, 1); gr = 1 - (1 - gr) * (1 - gr) * (1 - gr);
+  gfx_rrect(x + 1.5f, y + 1.5f, bw, h * gr, bw * 0.35f, BLACK_A(110)); gfx_rrect(x, y, bw, h * gr, bw * 0.35f, WHITE_A(255));
+  for (int i = 0; i < n; i++) { float k = clampf((t - 0.2f - i * 0.09f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); if (k <= 0.004f) continue;
+    float rx = x + bw + gap - (1 - k) * 12, ry = y + i * row + (h - (n - 1) * row - text_line_height(px)) / 2; const char *nm = T(NAME[cat[i]]); char lv2[64]; snprintf(lv2, sizeof lv2, " \xc2\xb7 %s", T(LVL[lv[i]]));
+    gfx_opacity_push(k); float nw = text_width(nm, px, 700, 0);
+    text_draw(nm, rx + 1.5f, ry + 1.5f, px, 700, BLACK_A(150), 0, 0, ALIGN_LEFT); text_draw(lv2, rx + nw + 1.5f, ry + 1.5f, px, 500, BLACK_A(150), 0, 0, ALIGN_LEFT); /* (read over a bright picture too) */
+    text_draw(nm, rx, ry, px, 700, WHITE_A(230), 0, 0, ALIGN_LEFT); text_draw(lv2, rx + nw, ry, px, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); gfx_opacity_pop(); }
+  gfx_opacity_pop();
 }
 /* ---- the frame ---- */
 #define TOPY 74.0f
