@@ -1,4 +1,8 @@
 {
+ "1 add-on did not answer": "1 extensão não respondeu",
+ "{n} add-ons did not answer": "{n} extensões não responderam",
+ "No sources found for this episode.": "Nenhuma fonte encontrada para este episódio.",
+ "No sources found for this title.": "Nenhuma fonte encontrada para este título.",
  "Auto sync": "Sincronização automática",
  "Continue · Part {n}": "Continuar · Parte {n}",
  "Could not connect to the TV": "Não foi possível ligar à TV",
