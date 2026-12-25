@@ -37,6 +37,7 @@ static struct { Item it[NFEAT]; int n, load, gotM, gotS; ItemList m, sr; Scroll 
    once, never loaded again as it comes in (the pages' many posters would have pushed it out of the budget) */
 static char keepUrl[600]; static int keepW, keepH, keepR, keepFit = 1;
 void ph_home_keep(void) { if (keepUrl[0] && keepW > 0) img_get_shaped(keepUrl, keepW, keepH, keepR, keepFit); }
+static int fb_of(const char *id);
 static int feat_keep(const Item *it) { return it->id[0] && (it->background[0] || it->poster[0]); }
 static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs: the first titles of its rows, in turn */
   if (F.n) return; int at[MAXR] = { 0 }, any = 1;
@@ -48,7 +49,7 @@ static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs
     if (n > 0) { int lim = n < 12 ? n : 12; time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); const Item *d = ph_foryou_item((tm.tm_yday * 7 + tm.tm_year) % lim);
       if (d && feat_keep(d)) { int at = -1; for (int k = 0; k < F.n; k++) if (!strcmp(F.it[k].id, d->id)) at = k;
         if (at < 0) { if (F.n == NFEAT) F.n--; at = F.n++; } for (int k = at; k > 0; k--) F.it[k] = F.it[k - 1]; F.it[0] = *d; F.dayPick = 1; } } }
-  if (F.n) { F.touchAt = app_now(); for (int i = 0; i < NFEAT; i++) tween_set(&F.dotW[i], i == 0 ? 34 : 12); } }
+  if (F.n) { F.touchAt = app_now(); for (int i = 0; i < NFEAT; i++) tween_set(&F.dotW[i], i == 0 ? 34 : 12); for (int i = 0; i < F.n; i++) fb_of(F.it[i].id); } }
 static void feat_act(int a, int b2) { if (b2 < 0 || b2 >= F.n) return; Item it = F.it[b2];
   if (a == 1) { DetailParams p; memset(&p, 0, sizeof p); p.it = it; p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); }
   else if (a == 2) { lib_toggle(&it); toast(lib_has(it.id) ? T("Added to Library") : T("Removed from Library"), 1600, NULL); app_refresh_boards(); }
@@ -84,6 +85,20 @@ static float mar_head(float y) { Board *b = me(); float x = PAD, sz = 132;
     gfx_rrect(x, y, w, h, 22, on ? (cfg[i] & 0x00ffffffu) | 0x55000000u : cb[i]); gfx_ring(x, y, w, h, 22, 2.5f, cbd[i]); icon_draw(ci[i], x + 20, y + h / 2 - 16, 32, cfg[i]);
     text_draw(cl[i], x + 62, y + (h - text_line_height(F_SMALL + 2)) / 2, F_SMALL + 2, 700, cfg[i], 0, 0, ALIGN_LEFT); hit_act(x, y, w, h, chip_act, cf[i], 0); x += w + 20; }
   return y + 72 + 36; }
+/* Lumen: the spotlight's art from TMDB (its backdrop has no title written on it; the other source's often has, under our
+   logo). Asked for all eight as they are chosen; which one a title uses is settled the first time it shows, never swapped after */
+#include "core/net.h"
+extern float gfx_tex_fade(GLuint t);
+static struct { char id[SB_ID], url[200]; int st, use; } FB[24]; static int nFB; /* st 1 asked, 2 in, 3 none; use 1 the usual art, 2 TMDB's */
+static void on_fb(int st, const unsigned char *b, size_t len, void *ud) { (void)len; char *id = ud; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *a = js_arr(j, "movie_results"); if (!a || !cJSON_GetArraySize(a)) a = js_arr(j, "tv_results"); const char *bp = js_str(a ? cJSON_GetArrayItem(a, 0) : NULL, "backdrop_path", "");
+  for (int i = 0; i < 24; i++) if (!strcmp(FB[i].id, id)) { FB[i].st = *bp ? 2 : 3; if (*bp) snprintf(FB[i].url, sizeof FB[i].url, "https://image.tmdb.org/t/p/w1280%.120s", bp); } net_json_free(j); free(id); }
+static int fb_of(const char *id) { for (int i = 0; i < 24; i++) if (FB[i].id[0] && !strcmp(FB[i].id, id)) return i; if (!sb_is_imdb(id)) return -1; int k = nFB++ % 24; memset(&FB[k], 0, sizeof FB[k]); snprintf(FB[k].id, sizeof FB[k].id, "%s", id); FB[k].st = 1;
+  char p[80], *c = strdup(id); snprintf(p, sizeof p, "/find/%.14s?external_source=imdb_id", id); if (!c || !tmdb_request(p, on_fb, c)) { free(c); FB[k].st = 3; } return k; }
+static const char *feat_bg(const Item *full, char *buf, size_t cap, int shown) { int k = fb_of(full->id); if (k >= 0) { if (shown && !FB[k].use) FB[k].use = FB[k].st == 2 ? 2 : 1; if (FB[k].use == 2 || (!FB[k].use && FB[k].st == 2)) return FB[k].url; } return sb_bg_mid(full, buf, cap); }
+/* the card's picture: until its own is in (and has faded in), the one shown before stays under it: never an empty grey card */
+static char cardLast[600];
+static void card_pic(GLuint t, const char *u, float x, float y, float w, float h, float r, int cur) { int in = t && gfx_tex_fade(t) >= 1; if (!in) { GLuint lo = cardLast[0] && (!u || strcmp(cardLast, u)) ? img_get_shaped(cardLast, (int)w, (int)h, (int)r, 1) : 0; if (lo) gfx_image(lo, x, y, w, h, 0, WHITE_A(255), 0, 0, 1, 1); else ph_box(x, y, w, h, r); }
+  if (t) gfx_image(t, x, y, w, h, 0, WHITE_A(255), 0, 0, 1, 1); if (in && cur && u && strcmp(cardLast, u)) snprintf(cardLast, sizeof cardLast, "%s", u); }
 static float feat_draw(float y) {
   float hh = SB_W * 1.02f + INS_T, W = SB_W; int wide = SB_W > SB_H, tab = ph_tabw(); if (wide) hh = SB_H * 0.74f; if (tab) hh = SB_H * 0.62f; /* (a tablet sideways: a big picture at the top; going down it slides away slower and dims, the rows come up over it) */
   float bh = tab ? W * 9 / 16 : hh, boff = tab ? clampf(bh * 0.35f - hh / 2, 0, bh - hh) : 0, py = tab && y < 0 ? y * 0.5f : y, gone = tab ? clampf(-y / (hh * 0.8f), 0, 1) : 0; /* (the band: the picture whole, framed a third of the way down where faces are, never cut through the middle) */ /* (sideways: shorter, its words up out of the bar's way) */ /* (sideways: the screen's height, not its width) */
@@ -109,16 +124,17 @@ static float feat_draw(float y) {
   float swk = 1; if (swOn) { /* the picture before, under the new one until it has come in */
     int iw = card ? (int)cW : (int)W, ih = card ? (int)cH : (int)bh, ir = card ? (int)cR : 0, fi = card ? 1 : ffit; /* Lumen: the card's own cut (the page-wide one spilled out behind it as Series or Movies was chosen) */
     GLuint ot = swOld[0] ? img_get_shaped(swOld, iw, ih, ir, fi) : 0; if (ot && card) ph_picture(ot, cX, cY, cW, cH, cR, WHITE_A(255)); else if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1);
-    if (!swReadyAt) { const Item *hi = &F.it[F.idx]; const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) sb_fill_item(&full, hm, hi->type); else full = *hi; char nb[600]; const char *bg = sb_bg_mid(&full, nb, sizeof nb);
+    if (!swReadyAt) { const Item *hi = &F.it[F.idx]; const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) sb_fill_item(&full, hm, hi->type); else full = *hi; char nb[600]; const char *bg = card ? feat_bg(&full, nb, sizeof nb, 0) : sb_bg_mid(&full, nb, sizeof nb);
       if (!bg || !*bg || img_get_shaped(bg, iw, ih, ir, fi) || img_shaped_failed(bg, iw, ih, ir, fi)) swReadyAt = app_now(); }
     swk = sw_k(); }
   gfx_opacity_push(swk);
   { float f = clampf(F.s.pos / W, 0, (float)(F.n - 1)); int i0 = (int)floorf(f); if (i0 > F.n - 1) i0 = F.n - 1; float t = f - i0; t = t * t * (3 - 2 * t); /* the one going under, the next over it fading in: never an edge between them */
     for (int q = 0; q < 2; q++) { int i = i0 + q; if (i >= F.n || (q == 1 && t < 0.003f)) continue; const Item *hi = &F.it[i]; char buf[600];
       const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) { sb_fill_item(&full, hm, hi->type); if (!full.poster[0]) snprintf(full.poster, sizeof full.poster, "%s", hi->poster); } else full = *hi;
-      const char *bg = sb_bg_mid(&full, buf, sizeof buf); GLuint tx = bg && *bg ? (card ? img_get_shaped(bg, (int)cW, (int)cH, (int)cR, 1) : img_get_shaped(bg, (int)W, (int)bh, 0, ffit)) : 0; if (i == F.idx && bg) { snprintf(keepUrl, sizeof keepUrl, "%s", bg); keepW = card ? (int)cW : (int)W; keepH = card ? (int)cH : (int)bh; keepFit = card ? 1 : ffit; keepR = card ? (int)cR : 0; } float k = q ? 1.05f - 0.05f * t : 1 + 0.03f * t; /* the old one drifts a little closer, the new settles in */
-      gfx_opacity_push(q ? t : 1); gfx_scale_push(k, k, W / 2, y + hh / 2); if (card) { if (!tx || !ph_picture(tx, cX, cY, cW, cH, cR, WHITE_A(255))) ph_box(cX, cY, cW, cH, cR); } else if (!tx || !ph_picture(tx, 0, py - boff, W, bh, 0, WHITE_A((int)(255 * (1 - 0.7f * gone))))) ph_box(0, y, W, hh, 0); gfx_scale_pop(); gfx_opacity_pop(); } }
-  { int nx = (F.idx + 1) % F.n; if (nx != F.idx) { const Item *ni = &F.it[nx]; const cJSON *nm = sb_meta_cached(ni->type, ni->id); Item nf; if (nm) sb_fill_item(&nf, nm, ni->type); else nf = *ni; char nb[600]; const char *nbg = sb_bg_mid(&nf, nb, sizeof nb); if (nbg && *nbg) { if (card) img_get_shaped(nbg, (int)cW, (int)cH, (int)cR, 1); else img_get_shaped(nbg, (int)W, (int)bh, 0, ffit); } } } /* the next title's picture asked ahead: on a big screen it takes a moment, and it is there when its turn comes */
+      const char *bg = card ? feat_bg(&full, buf, sizeof buf, 1) : sb_bg_mid(&full, buf, sizeof buf); GLuint tx = bg && *bg ? (card ? img_get_shaped(bg, (int)cW, (int)cH, (int)cR, 1) : img_get_shaped(bg, (int)W, (int)bh, 0, ffit)) : 0; if (i == F.idx && bg) { snprintf(keepUrl, sizeof keepUrl, "%s", bg); keepW = card ? (int)cW : (int)W; keepH = card ? (int)cH : (int)bh; keepFit = card ? 1 : ffit; keepR = card ? (int)cR : 0; } float k = q ? 1.05f - 0.05f * t : 1 + 0.03f * t; /* the old one drifts a little closer, the new settles in */
+      gfx_opacity_push(q ? t : 1); if (card) k = 1; /* (the card keeps its size: grown, the one before showed as a border round the new one) */ gfx_scale_push(k, k, W / 2, y + hh / 2); if (card) card_pic(tx, bg, cX, cY, cW, cH, cR, i == F.idx); else if (!tx || !ph_picture(tx, 0, py - boff, W, bh, 0, WHITE_A((int)(255 * (1 - 0.7f * gone))))) ph_box(0, y, W, hh, 0); gfx_scale_pop(); gfx_opacity_pop(); } }
+  { int nx = (F.idx + 1) % F.n; if (nx != F.idx) { const Item *ni = &F.it[nx]; const cJSON *nm = sb_meta_cached(ni->type, ni->id); Item nf; if (nm) sb_fill_item(&nf, nm, ni->type); else nf = *ni; char nb[600]; const char *nbg = card ? feat_bg(&nf, nb, sizeof nb, 0) : sb_bg_mid(&nf, nb, sizeof nb); if (card) { const TmdbLoc *NL = tmdb_loc(ni->type, ni->id, 1); char lb[600]; const char *lg = NL && NL->logo && *NL->logo ? NL->logo : tmdb_state(ni->type, ni->id, 1) == TMDB_PENDING ? "" : sb_logo_of(&nf, lb, sizeof lb); float as; if (lg && *lg) img_get(lg, (int)(cW * 0.62f), 110, &as); } /* (its words and its logo too: in place when its turn comes) */
+    if (nbg && *nbg) { if (card) img_get_shaped(nbg, (int)cW, (int)cH, (int)cR, 1); else img_get_shaped(nbg, (int)W, (int)bh, 0, ffit); } } } /* the next title's picture asked ahead: on a big screen it takes a moment, and it is there when its turn comes */
   gfx_opacity_pop();
   { int i = 0; float px = 0; (void)i; (void)px;
     if (card) { gfx_rrect_v(cX, cY + cH * 0.38f, cW, cH * 0.62f, cR, BLACK_A(0), BLACK_A(235)); gfx_ring(cX, cY, cW, cH, cR, 1, WHITE_A(22)); } /* (the card: dark at its foot for its words) */
@@ -130,14 +146,14 @@ static float feat_draw(float y) {
   /* its words: they move a little more and fade quicker */
   for (int q = 0; q < no; q++) { int i = ord[q]; float px = i * W - F.s.pos, al = clampf(1 - fabsf(px) / W * 1.6f, 0, 1); if (al <= 0.01f) continue; const Item *hi = &F.it[i]; char buf[600]; (void)buf;
     const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) { sb_fill_item(&full, hm, hi->type); if (!full.poster[0]) snprintf(full.poster, sizeof full.poster, "%s", hi->poster); } else full = *hi;
-    gfx_opacity_push(al * swk); gfx_offset_push(px * 0.4f, 0);
+    if (card) gfx_clip_push(cX, cY, cW, cH); gfx_opacity_push(al * swk); gfx_offset_push(px * (card ? 0.10f : 0.4f), 0); /* (the card: its words move a little and never past its edge) */
     const TmdbLoc *TL = tmdb_loc(hi->type, hi->id, 1); /* Lumen: titulo, sinopse, generos e logo no idioma do app */
     float lw = wide ? W * 0.34f : W * 0.64f, lh = wide ? 170 : 130, ly = wide ? y + hh - 96 - (lh + 60 + 3 * 32) : y + hh - 390, tw0 = wide ? W * 0.42f : W - 2 * PAD, cx = wide ? PAD + 20 : W / 2;
-    if (tab) { lw = W * 0.30f; lh = 190; tw0 = W * 0.40f; cx = PAD + 36; ly = y + hh - 70 - (lh + 14 + 34 + 12 + 3 * 34); } /* a tablet sideways: a column of its own on the left, its words larger */ int al0 = wide || card ? ALIGN_START : ALIGN_CENTER; if (card) { lw = cW * 0.62f; lh = 110; cx = cX + 32; tw0 = cW - 64; ly = cY + cH - 32 - 64 - 24 - 34 - 12 - lh; } /* sideways: bottom left over the picture, as on the TV; upright: centred */ char lb[600]; const char *logo = sb_logo_of(&full, lb, sizeof lb); float asp = 0; if (TL && TL->logo && *TL->logo) logo = TL->logo;
+    if (tab) { lw = W * 0.30f; lh = 190; tw0 = W * 0.40f; cx = PAD + 36; ly = y + hh - 70 - (lh + 14 + 34 + 12 + 3 * 34); } /* a tablet sideways: a column of its own on the left, its words larger */ int al0 = wide || card ? ALIGN_START : ALIGN_CENTER; if (card) { lw = cW * 0.62f; lh = 110; cx = cX + 32; tw0 = cW - 64; ly = cY + cH - 32 - 64 - 24 - 34 - 12 - lh; } /* sideways: bottom left over the picture, as on the TV; upright: centred */ char lb[600]; const char *logo = sb_logo_of(&full, lb, sizeof lb); float asp = 0; int lwait = card && !(TL && TL->logo && *TL->logo) && tmdb_state(hi->type, hi->id, 1) == TMDB_PENDING && app_now() - F.touchAt < TMDB_WAIT_PAGE; if (TL && TL->logo && *TL->logo) logo = TL->logo; else if (lwait) logo = NULL; /* (its name in the app's language on its way: the English one never flashes first) */
     const char *hname = TL && TL->name && *TL->name ? TL->name : hi->name;
     GLuint lt = logo && *logo ? img_get(logo, (int)lw, (int)lh, &asp) : 0;
     if (lt && asp > 0) { float w = lw, h = w / asp; if (h > lh) { h = lh; w = h * asp; } gfx_image(lt, wide || card ? cx : W / 2 - w / 2, ly + lh - h, w, h, 0, WHITE_A(255), 0, 0, 1, 1); }
-    else if (!(logo && *logo) || img_failed(logo)) text_draw_wrapped(hname, cx, ly + lh - 108, wide || card ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
+    else if (!lwait && (!(logo && *logo) || img_failed(logo))) text_draw_wrapped(hname, cx, ly + lh - 108, wide || card ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
     { char g[200]; const char *kind = !strcmp(hi->type, "series") ? T("Series") : T("Film"); if (card) snprintf(g, sizeof g, "%s", !strcmp(hi->type, "series") ? T("One series") : T("Film")); else snprintf(g, sizeof g, "%s  \xc2\xb7  %s", i == 0 && F.dayPick ? T("Pick of the day") : T("Trending now"), kind); /* (the card: its pill says it already) */ const cJSON *gg; int k = 0; if (TL && TL->ngenres) { for (; k < TL->ngenres && k < 2; k++) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", TL->genres[k]); } } else cJSON_ArrayForEach(gg, js_arr(hm, "genres")) if (cJSON_IsString(gg) && k < 2) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", gg->valuestring); k++; }
       { const char *rt = js_str(hm, "imdbRating", ""); if (*rt) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  IMDb %s", rt); } }
       text_draw(g, cx, ly + lh + 14, tab ? F_SMALL + 3 : F_SMALL, 600, WHITE_A(205), 0.2f, tw0, al0); }
@@ -150,7 +166,7 @@ static float feat_draw(float y) {
       if (i == F.idx) { hit_act(cX + 32, by, bw, 64, feat_act, 1, i); hit_act(cX + 32 + bw + 16, by, 64, 64, feat_act, 2, i); } }
     else { const char *d = TL && TL->overview && *TL->overview ? TL->overview : js_str(hm, "description", hi->description); if (d && *d) { if (tab) text_draw_wrapped(d, cx, ly + lh + 14 + 34 + 12, tw0 - 20, 3, F_BODY - 1, 400, WHITE_A(210), 0, al0, 34); else text_draw_wrapped(d, cx, ly + lh + 60, tw0 - 20, 3, F_SMALL + 1, 400, WHITE_A(200), 0, al0, 32); } } /* its story, under it */
     if (i == F.idx) { if (card) hit_act(cX, cY, cW, cH - 32 - 64 - 16, feat_act, 0, i); else hit_act(0, y + INS_T + 60, W, hh - 120 - INS_T, feat_act, 0, i); }
-    gfx_offset_pop(); gfx_opacity_pop(); }
+    gfx_offset_pop(); gfx_opacity_pop(); if (card) gfx_clip_pop(); }
   gfx_clip_pop();
   /* the dots: the one shown long, the others small, gliding */
   { float dy = card ? cY + cH + 26 : y + hh - 34, tot = 0; for (int i = 0; i < F.n; i++) { tween_to(&F.dotW[i], i == F.idx ? 34 : 12, 0.3f, EASE_WEB); tween_tick(&F.dotW[i], phDt); tot += F.dotW[i].v + 10; } tot -= 10;
