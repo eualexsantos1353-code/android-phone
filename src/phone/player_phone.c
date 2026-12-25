@@ -490,30 +490,34 @@ static void panel_draw(void) {
 static struct { ParGuide g; unsigned sess; double at; char id[SB_ID]; Tween a; } PGN;
 static void on_pgn(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != PGN.sess || !g || !g->n || !player_live()) return;
   PGN.g = *g; PGN.at = app_now(); }
-/* Lumen: the quality playing (4K, HDR, the sound), as the film starts: small outlined tags at the top right for 6 s, with the
-   notice at the left; shown for a title IMDb says nothing about too */
-static void quality_draw(float osd, const char *id) {
-  extern int player_quality(char out[3][32]); static struct { char id[SB_ID], tag[3][32]; int n; double liveAt, at; Tween a; } Q;
+/* Lumen: the quality playing (4K, HDR, the sound) as small outlined tags: at the top right for 6 s as the film starts, and
+   under the title whenever the controls show (as Nuvio) */
+static struct { char id[SB_ID], tag[3][32]; int n; double liveAt, at, readAt; Tween a; } Q;
+static void quality_read(const char *id) { extern int player_quality(char out[3][32]); double now = app_now();
   if (strcmp(id, Q.id)) { memset(&Q, 0, sizeof Q); snprintf(Q.id, sizeof Q.id, "%s", id); }
-  if (!Q.at && id[0] && player_live() && !player_is_trailer()) { if (!Q.liveAt) Q.liveAt = app_now(); if (app_now() - Q.liveAt > 0.8 && (Q.n = player_quality(Q.tag)) > 0) Q.at = app_now(); } /* (a moment for the decoder to say its HDR and sound) */
-  int on = Q.at > 0 && app_now() - Q.at < 6.0 && !panel && posA.to < 0.5f; tween_to(&Q.a, on ? 1 : 0, 0.5f, EASE_CSS_EASE); tween_tick(&Q.a, phDt); if (Q.a.v < 0.004f) return;
-  float k0 = SB_H / 1080.0f, h = 46 * k0, x = SB_W - 166 * k0, y = 45 * k0 + osd * 140; int px = (int)(26 * k0 + 0.5f); if (px < 18) px = 18;
-  gfx_opacity_push(Q.a.v); for (int i = Q.n - 1; i >= 0; i--) { float w = text_width(Q.tag[i], px, 700, 0) + 24; x -= w; gfx_rrect(x, y, w, h, 8, BLACK_A(90)); gfx_ring(x, y, w, h, 8, 1.5f, WHITE_A(150));
-    text_draw(Q.tag[i], x + w / 2, y + (h - text_line_height(px)) / 2, px, 700, WHITE_A(235), 0, 0, ALIGN_CENTER); x -= 10; } gfx_opacity_pop(); }
+  if (now - Q.readAt < 0.5) return; Q.readAt = now; /* (another track or source: followed twice a second) */ Q.n = player_live() && !player_is_trailer() ? player_quality(Q.tag) : 0; }
+static void tags_draw(float x, float y, int right) { const int px = 22; const float h = 38;
+  if (right) for (int i = 0; i < Q.n; i++) x -= text_width(Q.tag[i], px, 700, 0) + 24 + (i ? 9 : 0);
+  for (int i = 0; i < Q.n; i++) { float w = text_width(Q.tag[i], px, 700, 0) + 24; gfx_rrect(x, y, w, h, 9, BLACK_A(90)); gfx_ring(x, y, w, h, 9, 1.5f, WHITE_A(150));
+    text_draw(Q.tag[i], x + w / 2, y + (h - text_line_height(px)) / 2, px, 700, WHITE_A(240), 0, 0, ALIGN_CENTER); x += w + 9; } }
+static void quality_draw(float osd, const char *id) {
+  quality_read(id); if (!Q.at && id[0] && Q.n) { if (!Q.liveAt) Q.liveAt = app_now(); if (app_now() - Q.liveAt > 0.8) Q.at = app_now(); } /* (a moment for the file's head to be read) */
+  int on = Q.at > 0 && app_now() - Q.at < 6.0 && !panel && posA.to < 0.5f; tween_to(&Q.a, on ? 1 : 0, 0.45f, EASE_CSS_EASE); tween_tick(&Q.a, phDt); float k = Q.a.v * (1 - osd); if (k < 0.004f) return; /* (the controls up: they are under the title) */
+  gfx_opacity_push(k); tags_draw(SB_W - 138, 37, 1); gfx_opacity_pop(); }
 static void notice_draw(float osd) {
   extern const char *player_title_id(void); const char *id = player_title_id(); quality_draw(osd, id);
   if (strcmp(id, PGN.id)) { snprintf(PGN.id, sizeof PGN.id, "%s", id); PGN.at = 0; PGN.g.n = 0; PGN.sess++; tween_set(&PGN.a, 0); }
   static unsigned asked; if (asked != PGN.sess && player_live() && !player_is_trailer() && !strncmp(id, "tt", 2)) { asked = PGN.sess; parental_get(id, on_pgn, (void *)(uintptr_t)PGN.sess); } /* asked as the picture comes */
-  int on = PGN.at > 0 && app_now() - PGN.at < 6.0 && !panel && posA.to < 0.5f; /* (never under the Position or Size bar) */ tween_to(&PGN.a, on ? 1 : 0, on ? 0.5f : 0.55f, EASE_CSS_EASE); tween_tick(&PGN.a, phDt); if (PGN.a.v < 0.004f) return;
+  int on = PGN.at > 0 && app_now() - PGN.at < 8.0 && !panel && posA.to < 0.5f; /* (never under the Position or Size bar) */ tween_to(&PGN.a, on ? 1 : 0, on ? 0.5f : 0.55f, EASE_CSS_EASE); tween_tick(&PGN.a, phDt); if (PGN.a.v < 0.004f) return;
   static const char *const NAME[PG_CATS] = { "Nudity", "Violence", "Obscene language", "Alcohol and drugs", "Frightening" }, *const LVL[4] = { "", "Mild", "Moderate", "Severe" };
   static const int ORD[PG_CATS] = { PG_NUDITY, PG_PROFANITY, PG_DRUGS, PG_FRIGHT, PG_VIOLENCE };
   int cat[PG_CATS], lv[PG_CATS], n = 0; for (int l = PG_SEVERE; l >= PG_MILD; l--) for (int o = 0; o < PG_CATS; o++) for (int i = 0; i < PGN.g.n; i++) if (PGN.g.cat[i] == ORD[o] && PGN.g.lvl[i] == l && n < PG_CATS) { cat[n] = ORD[o]; lv[n++] = l; }
   if (!n) return;
-  float k0 = SB_H / 1080.0f, row = 57 * k0, bw = 8 * k0, gap = 29 * k0, h = n * row - 9 * k0, x = 166 * k0, y = 45 * k0 + osd * (96 + 8 + 36 + 22), t = (float)(app_now() - PGN.at); int px = (int)(32 * k0 + 0.5f); if (px < 20) px = 20;
+  float k0 = SB_H / 1080.0f, row = 57 * k0, bw = 8 * k0, gap = 29 * k0, h = n * row - 9 * k0, x = 166 * k0, y = 45 * k0 + osd * 212, t = (float)(app_now() - PGN.at), out = t - 6.0f; /* (out: from 6 s the lines go from the last up, then the bar folds: as Nuvio) */ int px = (int)(32 * k0 + 0.5f); if (px < 20) px = 20;
   if (y + h > SB_H - 20) y = SB_H - 20 - h;
-  gfx_opacity_push(PGN.a.v); float gr = clampf(t / 0.45f, 0, 1); gr = 1 - (1 - gr) * (1 - gr) * (1 - gr);
+  gfx_opacity_push(PGN.a.v); float gr = clampf(t / 0.45f, 0, 1); gr = 1 - (1 - gr) * (1 - gr) * (1 - gr); { float f = clampf((out - n * 0.12f - 0.15f) / 0.35f, 0, 1); gr *= 1 - f * f * (3 - 2 * f); }
   gfx_rrect(x + 1.5f, y + 1.5f, bw, h * gr, bw * 0.35f, BLACK_A(110)); gfx_rrect(x, y, bw, h * gr, bw * 0.35f, WHITE_A(255));
-  for (int i = 0; i < n; i++) { float k = clampf((t - 0.2f - i * 0.09f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); if (k <= 0.004f) continue;
+  for (int i = 0; i < n; i++) { float k = clampf((t - 0.2f - i * 0.09f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); k *= 1 - clampf((out - (n - 1 - i) * 0.12f) / 0.18f, 0, 1); if (k <= 0.004f) continue;
     float rx = x + bw + gap - (1 - k) * 12, ry = y + i * row + (h - (n - 1) * row - text_line_height(px)) / 2; const char *nm = T(NAME[cat[i]]); char lv2[64]; snprintf(lv2, sizeof lv2, " \xc2\xb7 %s", T(LVL[lv[i]]));
     gfx_opacity_push(k); float nw = text_width(nm, px, 700, 0);
     text_draw(nm, rx + 1.5f, ry + 1.5f, px, 700, BLACK_A(150), 0, 0, ALIGN_LEFT); text_draw(lv2, rx + nw + 1.5f, ry + 1.5f, px, 500, BLACK_A(150), 0, 0, ALIGN_LEFT); /* (read over a bright picture too) */
@@ -541,6 +545,7 @@ static void title_draw(float x, float maxW) {
   char f[300]; player_facts(f, sizeof f); float fy = ty + lh + 8, fx = x;
   if (f[0]) { text_draw(f, fx + 1, fy + 2, 27, 700, BLACK_A((int)(120 * ta)), 0, maxW - 90, ALIGN_START); text_draw(f, fx, fy, 27, 700, WHITE_A((int)(235 * ta)), 0, maxW - 90, ALIGN_START); fx += text_width(f, 27, 700, 0) + 16; } /* (a faint shadow: readable on bright pictures) */
   if (ageLbl[0] && fx < x + maxW - 60) { float w = text_width(ageLbl, 20, 800, 0) + 18, h = text_line_height(27) + 2; gfx_ring(fx, fy - 1, w, h, 7, 1.5f, WHITE_A((int)(170 * ta))); text_draw(ageLbl, fx + 9, fy + h / 2 - text_line_height(20) / 2.0f - 1, 20, 800, WHITE_A((int)(220 * ta)), 0, 0, ALIGN_LEFT); } /* the age: a small outlined badge */
+  quality_read(id); if (Q.n) { gfx_opacity_push(ta); tags_draw(x, fy + (f[0] || ageLbl[0] ? text_line_height(27) + 14 : 0), 0); gfx_opacity_pop(); } /* Lumen: the quality, under them */
 }
 
 static float barY(void) { return SB_H - 168; } /* (the pills under it at SB_H - 118) */

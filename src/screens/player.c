@@ -2738,13 +2738,22 @@ static void play_av(char *hdr, size_t hc, char *codec, size_t cc, char *chs, siz
       if (!strcmp(out, "E-AC3")) snprintf(out, sizeof out, "EAC3");
       if (strcmp(nm, out)) { static char said[48]; static double saidAt; snprintf(codec, cc, "%s \xe2\x86\x92 %s", nm, out); if (strcmp(said, codec) || saidAt != P.openedAt) { snprintf(said, sizeof said, "%s", codec); saidAt = P.openedAt; /* (once a film) */ fprintf(stderr, "[player] info line: sound %s %s (converted here)\n", codec, chs); } } } }
 }
-/* Lumen: the quality of what is really playing, as short tags one per slot ("4K", "Dolby Vision", "Dolby Atmos" / "5.1"):
-   the resolution from the decoded picture, never from the file's name; HDR left out when the device says there is none */
+/* Lumen: the quality of what is really playing, one short tag per slot ("4K", "Dolby Vision", "Dolby Atmos" / "5.1"): the
+   resolution from the decoded picture, HDR and the sound from the file itself (a Matroska's head). The stream's name only
+   adds what the file can't say (HDR10+, Atmos), over a base the file confirms; it speaks alone for HDR only where the
+   file says nothing of it (an MP4), and never for Atmos */
 int player_quality(char out[3][32]) {
   int n = 0; if (P.isTrailer) return 0; const char *r = res_of_video(video_width(), video_height()); if (!*r) return 0; snprintf(out[n++], 32, "%s", r);
-  char hdr[32], codec[48], chs[8], vh[32] = ""; play_av(hdr, sizeof hdr, codec, sizeof codec, chs, sizeof chs); int known = video_hdr(vh, sizeof vh) && vh[0];
-  if (hdr[0] && !(known && !strcasecmp(vh, "none"))) { if (!strncmp(hdr, "Dolby Vision", 12)) hdr[12] = 0; snprintf(out[n++], 32, "%s", hdr); }
-  if (strstr(codec, "Atmos")) snprintf(out[n++], 32, "Dolby Atmos"); else if (chs[0] && strcmp(chs, "2.0")) snprintf(out[n++], 32, "%s", chs);
+  char nh[32], low[600]; hdr_of(P.sname, nh, sizeof nh); snprintf(low, sizeof low, "%s", P.sname); for (char *c = low; *c; c++) *c = (char)tolower((unsigned char)*c);
+  int el = 0, dv = mkv ? mkv_dovi(mkv, &el) : -1, tr = mkv ? mkv_transfer(mkv) : -1; const char *hd = "";
+  if (dv > 0) hd = "Dolby Vision"; else if (tr == 16) hd = strstr(nh, "HDR10+") ? "HDR10+" : "HDR10"; else if (tr == 18) hd = "HLG";
+  else if (tr <= 0) hd = !strncmp(nh, "DV", 2) ? "Dolby Vision" : nh; /* (another transfer: the file says it is not HDR) */
+  if (*hd) snprintf(out[n++], 32, "%s", hd);
+  VidTrack ts[16]; int nt = aud_list(ts, 16), sel = P.curAud >= 0 ? P.curAud : video_audio_current();
+  for (int i = 0; i < nt; i++) if (ts[i].idx == sel) { const char *c = ts[i].codec; if (!strncmp(c, "A_", 2)) c += 2; if (!*c) break;
+    int base = !strncasecmp(c, "eac3", 4) || !strncasecmp(c, "truehd", 6);
+    if (base && (strcasestr(ts[i].name, "atmos") || strstr(low, "atmos"))) snprintf(out[n++], 32, "Dolby Atmos");
+    else if (ts[i].channels >= 6) snprintf(out[n++], 32, "%s", ts[i].channels >= 8 ? "7.1" : "5.1"); break; }
   return n; }
 static void info_update(void) {
   if (P.isTrailer) { P.nchip = 0; return; }
@@ -4157,7 +4166,7 @@ int  player_failed(void) { return P.open && P.failed; }
 int  player_credits_now(void) { return P.open && P.live && !P.isTrailer && !live_title() && P.id[0] && at_credits(); } /* (the phone's marks at the credits) */
 void player_try_next(void) { if (P.open && P.failed && P.canNext) try_next(); }
 /* the stream's specs from the info chips: resolution (bold), HDR and sound format, size (not the language ones) */
-int  player_specs(const char **t, const char **icon, int *bold, int max) { int n = 0; for (int i = 0; i < P.nchip && n < max; i++) { if (P.chip[i].sep || !P.chip[i].t[0]) continue; t[n] = P.chip[i].t; icon[n] = P.chip[i].icon; bold[n++] = P.chip[i].bold; } return n; } /* with the sound and subtitles on (their icon says which) */
+int  player_specs(const char **t, const char **icon, int *bold, int max) { int n = 0; for (int i = 0; i < P.nchip && n < max; i++) { if (P.chip[i].sep || !P.chip[i].t[0]) continue; if (video_width() > 0 && !P.chip[i].icon && strcmp(P.chip[i].t, P.sizeTxt)) continue; /* Lumen: the resolution, HDR and sound are the tags under the title */ t[n] = P.chip[i].t; icon[n] = P.chip[i].icon; bold[n++] = P.chip[i].bold; } return n; } /* with the sound and subtitles on (their icon says which) */
 const char *player_title_type(void) { return P.type; }
 /* what plays now, for a download of it (the phone): the title as an item, the episode, the stream */
 int player_now(Item *it, char *vid, size_t vcap, const Stream **st) { if (!P.open || P.isTrailer || !P.st.url[0]) return 0; memset(it, 0, sizeof *it);
