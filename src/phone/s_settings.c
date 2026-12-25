@@ -633,12 +633,15 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         text_draw(xn, gx + gw - 26 - 32 - 8, y + RH / 2 - text_line_height(vpx) / 2.0f, vpx, 600, xp[0] ? ACC2 : TXT3, 0, xw + 1, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, xp_act, 0, 0); y = grp_end();
         /* what goes with another app: said once, plainly */
         y = soft_hint(y, xp[0] != 0, T("Skip intro, recap and resume work only in our player."), 1); }
+      { static const Opt FR[] = { { "any", "Qualquer uma" }, { "4k", "S\xc3\xb3 4K" }, { "1080up", "1080p ou mais" }, { "1080", "At\xc3\xa9 1080p" }, { "720", "At\xc3\xa9 720p" } }, FL[] = { { "any", "Todas" }, { "pt", "S\xc3\xb3 dublado" } }, FS[] = { { "any", "Sem limite" }, { "2", "At\xc3\xa9 2 GB" }, { "5", "At\xc3\xa9 5 GB" }, { "10", "At\xc3\xa9 10 GB" }, { "20", "At\xc3\xa9 20 GB" } }; /* Lumen: the streams' filter, as on the TV */
+        grp(y, 5); ch_row(y, "Qualidade das fontes", NULL, "sf_res", FR, N(FR), "any"); y += RH; ch_row(y, "\xc3\x81udio das fontes", NULL, "sf_lang", FL, N(FL), "any"); y += RH; ch_row(y, "Tamanho das fontes", NULL, "sf_size", FS, N(FS), "any"); y += RH;
+        sw_row(y, "Esconder gravado no cinema", NULL, "sf_cam", 0); y += RH; sw_row(y, "Esconder HDR", NULL, "sf_nohdr", 0); y = grp_end(); }
       grp(y, 2); /* their own pages, inside Playback */
       nav_row(y, "st_subs", TINT_BLUE, T("Subtitles"), NULL, P_SUBS); y += RH;
       aud_row(y); y = grp_end(); /* (the audio language itself, no page of its own) */
       { static const Opt TC[] = { { "auto", "Automatic" }, { "tcp", "TCP only" } }; grp(y, 1); ch_row(y, T("Torrent connections"), NULL, "p2pTcpOnly", TC, N(TC), "auto"); y = grp_end(); } /* (TCP only: torrents on some mobile 4G / 5G routers) */
       break; }
-    case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 11);
+    case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 12);
       ch_row(y, T("Default subtitles"), NULL, "subsLang", LANGS, N(LANGS), ""); y += RH;
       { static const Opt SM[] = { { "all", "All subtitles" }, { "forced", "Forced only" } }; ch_row(y, T("Subtitle preference"), NULL, "subsMode", SM, N(SM), "all"); y += RH; } /* (PR #50, from LG: a forced track only, the lines in another language and the signs) */
       ch_row(y, T("Size"), NULL, "subtitleSize", SIZES, N(SIZES), "2"); y += RH;
@@ -650,7 +653,8 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       ch_row(y, T("Outline"), NULL, "subsOutlineColor", OUTL, N(OUTL), "#000000"); y += RH;
       ch_row(y, T("Background"), NULL, "subsBgStyle", BGS, N(BGS), "0"); y += RH;
       { static const Opt BR[] = { { "100", "100%" }, { "80", "80%" }, { "60", "60%" }, { "40", "40%" } }; ch_row(y, T("Brightness"), NULL, "subsBright", BR, N(BR), "100"); y += RH; } /* (softer on an OLED in the dark) */
-      ch_row(y, T("Styled subtitles"), NULL, "subsAssStyle", ASSO, N(ASSO), "styled"); y = grp_end();
+      ch_row(y, T("Styled subtitles"), NULL, "subsAssStyle", ASSO, N(ASSO), "styled"); y += RH;
+      { static const Opt TR[] = { { "auto", "Se n\xc3\xa3o achar no meu" }, { "always", "Sempre" }, { "false", "Desligado" } }; ch_row(y, "Traduzir legendas", NULL, "subsTranslate", TR, N(TR), "auto"); y = grp_end(); } /* Lumen */
       break;
     case P_DL: title = T("Downloads"); y = dl_page(y); break;
     case P_TRAKT: title = "Trakt"; y = trakt_page(y); break;

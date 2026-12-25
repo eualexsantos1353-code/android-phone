@@ -108,8 +108,13 @@ static int hold_ended(void) { return holdFired == ph_last_press(); }
 /* as the TV's title page (screens/detail.c play_target): what Play plays is the series' place, state.video_id (the latest
    episode watched, or the next one once its credits were reached), else the first episode not yet watched (specials
    last), else the first; it is resumed only past a minute into that very episode, else it starts from its beginning */
+#include "core/anix.h"
+#include "core/eprating.h"
+static void order_act(int a, int b) { (void)a; (void)b; char im[16]; snprintf(im, sizeof im, "%.15s", D.it.id); ph_order_open(im); }
+static void fill_act(int a, int b) { (void)a; (void)b; int on = !anix_fill_skip(); anix_fill_skip_set(on); pplat_haptic_k(HK_TICK, 0.6f); toast(on ? "Fillers e resumos v\xc3\xa3o ser pulados" : "Fillers e resumos v\xc3\xa3o passar normalmente", 2200, NULL); }
 static int place_k(void) { const cJSON *st = js_obj(lib_get(D.it.id), "state"); const char *v = js_str(st, "video_id", "");
   if (*v) for (int k = 0; k < D.ne; k++) if (!strcmp(D.eps[k].id, v)) return k;
+  if (anix_fill_skip()) for (int k = 0; k < D.ne; k++) if (D.eps[k].sn > 0 && D.watched && !D.watched[k] && !anix_fill(D.it.id, D.eps[k].sn, D.eps[k].ep)) return k; /* Lumen: past the fillers */
   for (int k = 0; k < D.ne; k++) if (D.eps[k].sn > 0 && D.watched && !D.watched[k]) return k;
   for (int k = 0; k < D.ne; k++) if (D.eps[k].sn > 0) return k; return D.ne ? 0 : -1; }
 static int resumes(const char *vid) { const cJSON *st = js_obj(lib_get(D.it.id), "state"); return st && js_num(st, "timeOffset", 0) > 60000 && (!is_series() || !strcmp(js_str(st, "video_id", ""), vid)); }
@@ -265,7 +270,7 @@ static void load(const Item *it, int openStreams) { D.locDone = 0; D.gen++; D.it
 static void enter(const void *params) {
   const DetailParams *p = params; bg_clear(); timer_start(&D.in, 0.35f);
   if (p) { /* a title opened: from a tab, a new history; from a title (Similar), one more step */
-    if (phonePrevScr == SCR_HOME || phonePrevScr == SCR_DISC || phonePrevScr == SCR_LIB) nh = 0;
+    if (phonePrevScr == SCR_HOME || phonePrevScr == SCR_DISC || phonePrevScr == SCR_LIB || phonePrevScr == SCR_ANIME) nh = 0;
     if (nh > 0) { H[nh - 1].pos = D.v.pos; H[nh - 1].tab = D.tab; }
     if (nh == 12) { memmove(H, H + 1, 11 * sizeof *H); nh = 11; }
     H[nh].it = p->it; H[nh].pos = 0; H[nh].tab = 0; nh++; D.p = *p; load(&p->it, p->openStreams); }
@@ -380,6 +385,11 @@ static void draw(void) { ph_fly_ready(&D.it);
       { int nl = text_draw_wrapped(D.cast[i], x + fw / 2, y + fw + 10, fw + 10, 2, F_TINY, 600, WHITE_A(200), 0, ALIGN_CENTER, 22); if (D.role[i][0]) text_draw(D.role[i], x + fw / 2, y + fw + 12 + (nl > 1 ? 2 : 1) * 22, F_TINY - 2, 500, TXT3, 0, fw + 10, ALIGN_CENTER); } /* the part they play, faint, one line */
       { float pk = press_k(x, y, fw, fh); if (pk > 0) gfx_circle(x + fw / 2, y + fw / 2, fw / 2, WHITE_A((int)(40 * pk))); } hit_act(x, y, fw, fh, face_act, i, 0); }
     y += fh + 20; }
+  if (D.gotMeta && D.meta && !strncmp(D.it.id, "tt", 2) && anix_is(D.it.type, D.it.id)) { /* Lumen: an anime: its order to watch, its fillers */
+    if (is_series()) anix_fill_want(D.it.id, js_arr(D.meta, "videos")); const AniOrd *ol; int on = anix_order(D.it.id, &ol), fn = is_series() ? anix_fill_count(D.it.id) : 0; float ax = PAD;
+    if (on > 1) ax += chip(ax, y, "Ordem para assistir", 0, order_act, 0, 0) + 12;
+    if (fn) { char fl[60]; snprintf(fl, sizeof fl, anix_fill_skip() ? "Pulando %d fillers" : "Pular %d fillers", fn); chip(ax, y, fl, anix_fill_skip(), fill_act, 0, 0); }
+    if (on > 1 || fn) y += 56 + 26; }
   if (is_series()) {
     { float ew = text_width(T("Episodes"), F_H2 - 2, 800, -0.3f); text_draw(T("Episodes"), PAD, y, F_H2 - 2, 800, TXT, -0.3f, 0, ALIGN_START); float hw = SB_W - 2 * PAD - ew - 24; /* the hint beside the heading, on two lines when it needs them */
       if (best_on()) { const char *hl = T("Hold an episode to choose its stream"); float lh = text_line_height(F_TINY); int nl = text_wrap_count(hl, hw, 2, F_TINY, 600, 0); text_draw_wrapped(hl, SB_W - PAD, y + (nl > 1 ? 2 : 14), hw, 2, F_TINY, 600, TXT3, 0, ALIGN_END, lh); } } y += 60;
@@ -415,7 +425,9 @@ static void draw(void) { ph_fly_ready(&D.it);
         CwInfo eci; if (lib_cw_info(&D.it, &eci) && !strcmp(eci.vid, e->id) && eci.pct > 0.01f) { gfx_rrect(PAD + 10, y + th - 12, tw - 20, 5, 2.5f, WHITE_A(80)); gfx_rrect(PAD + 10, y + th - 12, (tw - 20) * eci.pct, 5, 2.5f, ACC); }
         char nm[300]; snprintf(nm, sizeof nm, "%d. %s", e->ep, e->name[0] ? e->name : T("Episode")); float tx = PAD + tw + 20;
         int nl = text_draw_wrapped(nm, tx, y + 4, SB_W - PAD - tx - 70, 2, F_BODY, 700, TXT, 0, ALIGN_START, 32);
-        if (e->date[0]) text_draw(e->date, tx, y + 8 + nl * 32, F_TINY, 500, WHITE_A(120), 0, 0, ALIGN_START);
+        { float dx = tx; if (e->date[0]) dx += text_draw(e->date, tx, y + 8 + nl * 32, F_TINY, 500, WHITE_A(120), 0, 0, ALIGN_START) + 14; float er = e->sn > 0 && !strncmp(D.it.id, "tt", 2) ? eprating_get(D.it.id, e->sn, e->ep) : -1; /* Lumen: its IMDb rating, as on the TV */
+          if (er > 0) { char rs[16]; snprintf(rs, sizeof rs, "\xe2\x98\x85 %.1f", er); text_draw(rs, dx, y + 8 + nl * 32, F_TINY, 700, RGB(0xf5, 0xc5, 0x18), 0, 0, ALIGN_START); } }
+        { int fk = e->sn > 0 ? anix_fill(D.it.id, e->sn, e->ep) : 0; if (fk) { const char *ft = fk == 2 ? "Resumo" : "Filler"; float fw = text_width(ft, F_TINY, 800, 0) + 22; gfx_rrect(PAD + 8, y + th - 42, fw, 32, 10, RGB(0xf0, 0xb9, 0x4a)); text_draw(ft, PAD + 8 + fw / 2, y + th - 26 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, RGB(30, 20, 4), 0, 0, ALIGN_CENTER); } }
         if (best_on()) { static double hs[400]; float pr = 0; if (k < 400 && held_long(0, y - 8, SB_W, rh, &hs[k], &pr)) { char nm[300]; snprintf(nm, sizeof nm, "S%d E%d  %s", e->sn, e->ep, e->name); ph_streams_pick(&D.it, e->id, nm); }
           if (pr > 0) gfx_rrect(PAD, y + th + 2, tw * pr, 4, 2, ACC | 0xff000000u); } /* (held: a line fills under its still) */
         hit_act(0, y - 8, SB_W, rh, ep_act, k, 0);

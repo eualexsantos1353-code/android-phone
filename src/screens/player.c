@@ -15,6 +15,8 @@
 #include "core/net.h"
 #include "core/store.h"
 #include "core/subs.h"
+#include "core/subtr.h"
+#include "core/anix.h"
 #include "core/forcedsubs.h"
 #include "core/video.h"
 #include "ui/shared.h"
@@ -615,9 +617,17 @@ static int ctx_playing_soon; /* (the reports' "playing" line written again once 
 static int picPend; /* a picture track chosen before the decoders were looked for (n + 1): applied the moment they are, dropped by any other choice */
 static void subs_off(void) { picPend = 0; sync_stop(0); snprintf(P.curSub, sizeof P.curSub, "off"); subs_free(P.cues, P.ncues); P.cues = NULL; P.ncues = 0; sub_begin(); SL.wait = 0; video_select_text(-1); if (mkv) mkv_select(mkv, -1); fprintf(stderr, "[subs] off\n"); refresh_tray(4); }
 static void set_ext_sub(int list, const SubEntry *e);
+/* Lumen: the translated subtitles (core/subtr), as on the TV */
+static int subtr_still(Cue *c, int n, unsigned tok) { return P.open && P.cues == c && P.ncues == n && SL.tok == tok && !strncmp(P.curSub, "ext:", 4); }
+static void subtr_begin(void) {
+  const char *l = i18n_lang(); int mine = 0; const char *w = !strncmp(l, "pt", 2) ? "pob" : l;
+  for (int i = 0; i < P.nExt && !mine; i++) mine = subs_lang_match(P.ext[i].lang, w) || (!strcmp(w, "pob") && subs_lang_match(P.ext[i].lang, "por"));
+  for (int i = 0; i < P.nAdx && !mine; i++) mine = subs_lang_match(P.adx[i].lang, w) || (!strcmp(w, "pob") && subs_lang_match(P.adx[i].lang, "por"));
+  int was = subtr_active(); subtr_start(P.cues, P.ncues, P.pick.lang, mine, video_time(), SL.tok, subtr_still);
+  if (subtr_active() && !was) toast("Traduzindo esta legenda para o seu idioma", 3000, NULL); }
 static void on_sub_cues(int status_, Cue *cues, int n, void *ud) {
   if (!P.open || (unsigned)(uintptr_t)ud != SL.tok || strncmp(P.curSub, "ext:", 4)) { subs_free(cues, n); return; } /* another choice since */
-  if (n > 0) { subs_free(P.cues, P.ncues); P.cues = cues; P.ncues = n; SL.wait = 0; free(extAss); extAss = subs_take_script(); extAssTok = SL.tok; if (extAss && !ass_seen(P.curSub + 4)) { fmt_add(url_h(P.curSub + 4))->kind = 2; } /* (styled: its row says so from now on) */ fprintf(stderr, "[subs] external: %d lines read in %.1f s\n", n, now_() - SL.at); refresh_tray(4); return; }
+  if (n > 0) { subs_free(P.cues, P.ncues); P.cues = cues; P.ncues = n; SL.wait = 0; free(extAss); extAss = subs_take_script(); extAssTok = SL.tok; if (extAss && !ass_seen(P.curSub + 4)) { fmt_add(url_h(P.curSub + 4))->kind = 2; } /* (styled: its row says so from now on) */ fprintf(stderr, "[subs] external: %d lines read in %.1f s\n", n, now_() - SL.at); refresh_tray(4); if (!extAss) subtr_begin(); return; }
   subs_free(cues, n);
   if (status_ <= 0 && !SL.retry) { SL.retry = 1; fprintf(stderr, "[subs] external: no answer, asking once more\n"); subs_load_lang(P.curSub + 4, P.pick.lang, on_sub_cues, (void *)(uintptr_t)SL.tok); return; } /* one network hiccup */
   fprintf(stderr, "[subs] external: failed (HTTP %d, %s)\n", status_, status_ >= 200 && status_ < 300 ? "nothing readable in it" : "no file");
@@ -2220,6 +2230,10 @@ static void fill_from_meta(void) {
       int ce = (int)js_num(cur, "episode", -1), seen = 0; const cJSON *after = NULL;
       cJSON_ArrayForEach(v, P.videos) { if (ce >= 0 && (int)js_num(v, "episode", -1) == ce + 1) { nxt = v; break; } if (seen && !after) after = v; if (v == cur) seen = 1; }
       if (!nxt) nxt = after; }
+    if (nxt && !strcmp(P.type, "series") && !strncmp(P.id, "tt", 2) && anix_is(P.type, P.id)) { /* Lumen: an anime's next episode passes over fillers and recaps (the title page's switch) */
+      char im[24]; snprintf(im, sizeof im, "%.23s", P.id); anix_fill_want(im, P.videos); const cJSON *c = nxt; int guard = 0;
+      while (c && anix_fill_skip() && anix_fill(im, (int)js_num(c, "season", -1), (int)js_num(c, "episode", -1)) && guard++ < 400) { int s = (int)js_num(c, "season", -1), e = (int)js_num(c, "episode", -1); const cJSON *a = NULL, *b = NULL; cJSON_ArrayForEach(v, P.videos) { int vs = (int)js_num(v, "season", -1), ve = (int)js_num(v, "episode", -1); if (vs == s && ve > e && (!a || ve < (int)js_num(a, "episode", 0))) a = v; if (vs == s + 1 && (!b || ve < (int)js_num(b, "episode", 0))) b = v; } c = a ? a : b; }
+      if (c && c != nxt) { double at = 0; const char *rl = js_str(c, "released", ""); struct tm tt; memset(&tt, 0, sizeof tt); if (sscanf(rl, "%d-%d-%d", &tt.tm_year, &tt.tm_mon, &tt.tm_mday) == 3) { tt.tm_year -= 1900; tt.tm_mon--; at = (double)timegm(&tt); } if (at <= (double)time(NULL)) nxt = c; } }
     if (nxt) { const char *rel = js_str(nxt, "released", ""); struct tm tm; memset(&tm, 0, sizeof tm); if (strlen(rel) >= 10 && sscanf(rel, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; if (timegm(&tm) > time(NULL)) nxt = NULL; } } /* not out yet */
     if (cur) snprintf(P.epTitle, sizeof P.epTitle, "%s", js_str(cur, "name", js_str(cur, "title", "")));
     if (nxt) { P.next.has = 1; snprintf(P.next.vid, 80, "%s", js_str(nxt, "id", "")); if (js_num(nxt, "season", -1) >= 0) snprintf(P.next.se, 32, "S%d · E%d", (int)js_num(nxt, "season", 0), (int)js_num(nxt, "episode", 0)); else if (js_num(nxt, "episode", -1) >= 0) snprintf(P.next.se, 32, "E%d", (int)js_num(nxt, "episode", 0)); else P.next.se[0] = 0; snprintf(P.next.title, 256, "%s", js_str(nxt, "name", js_str(nxt, "title", ""))); snprintf(P.next.thumb, 512, "%s", js_str(nxt, "thumbnail", "")); snprintf(P.next.ov, 600, "%s", js_str(nxt, "overview", js_str(nxt, "description", ""))); }
@@ -2936,6 +2950,7 @@ void player_away(int behind) {
   awayHold = 1; if (!paused() && video_state() == VID_PLAYING) { video_pause(); save_progress(1); fprintf(stderr, "[player] behind another app: paused at %.0f s\n", video_time()); } }
 void player_tick(float dt) {
   speed_tick(); taste_watch_tick(dt);
+  { static unsigned ag; if (P.open && ag != anix_gen()) { ag = anix_gen(); if (P.next.has && P.season >= 0 && anix_fill_skip() && !strncmp(P.id, "tt", 2)) { int s = -1, e = -1; const char *c = strrchr(P.next.vid, ':'); if (c && c > P.next.vid) { const char *q = c - 1; while (q > P.next.vid && *q != ':') q--; s = atoi(q + 1); e = atoi(c + 1); } if (anix_fill(P.id, s, e)) fill_from_meta(); } } } /* Lumen: its fillers known only now */
   if (awayHold && (!P.open || P.closing)) awayHold = 0;
   if (awayHold && video_state() == VID_PLAYING) { extern int app_behind(void); if (app_behind()) { video_pause(); save_progress(1); fprintf(stderr, "[player] behind another app: held as it started\n"); } }
   status_tick(); pw_tick(); ps_tick(); if (getenv("SB_PREV_LOG")) sp_dev_log(); { static double npAt; if (now_() - npAt > 1) { npAt = now_(); np_tick(); } }
@@ -3267,7 +3282,8 @@ static void draw_subs_lines(void) {
   /* the shown cues' lines, split and measured once while they stay up */
   static struct { const Cue *a, *b; unsigned gen; int px, lines; char buf[4096]; char *lp[12]; float mw; } SC;
   const Cue *ca = show[0], *cb = ns > 1 ? show[1] : NULL;
-  if (SC.a != ca || SC.b != cb || SC.gen != ix->gen || SC.px != px) { SC.a = ca; SC.b = cb; SC.gen = ix->gen; SC.px = px;
+  static unsigned scTr;
+  if (SC.a != ca || SC.b != cb || SC.gen != ix->gen || SC.px != px || scTr != subtr_gen()) { scTr = subtr_gen(); SC.a = ca; SC.b = cb; SC.gen = ix->gen; SC.px = px;
     char all[4096] = ""; for (int i = 0; i < ns; i++) { size_t l = strlen(all); snprintf(all + l, sizeof all - l, "%s%s", i ? "\n" : "", show[i]->t); }
     SC.lines = 0; snprintf(SC.buf, sizeof SC.buf, "%s", all); for (char *c = strtok(SC.buf, "\n"); c && SC.lines < 12; c = strtok(NULL, "\n")) SC.lp[SC.lines++] = c;
     SC.mw = 0; for (int i = 0; i < SC.lines; i++) SC.mw = fmaxf(SC.mw, text_width(SC.lp[i], px, subw(), 0)); }

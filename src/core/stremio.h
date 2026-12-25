@@ -18,6 +18,7 @@ typedef struct {
   char videoId[SB_VID]; float progress, left; int cw;
   int ep; char epName[256];      /* an episode card on a title page: its menu offers the streams */
   int newEp; double airAt;       /* Continue Watching: new episodes out since it was watched; Upcoming: when it airs */
+  char tag[32];                  /* Lumen: a card's own badge (Top 10: up 2 / new; an anime: how many episodes behind) */
   int shape;                     /* the addon's posterShape: 0 poster (2:3), 1 landscape (16:9), 2 square (#116) */
 } Item;
 typedef struct { Item *items; int n; int total; /* total: the metas in the answer (a page may hold more than kept); -1: the source did not answer */ } ItemList;
@@ -138,6 +139,7 @@ const char *sb_host_class(const char *url); /* an addon's address as the logs sa
 typedef void (*StreamAnsCb)(int pending, int count, void *ud);
 unsigned sb_streams_ex(const char *type, const char *vid, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud);
 /* the addons that serve streams for this video, in the user's order (their names); then one of them alone, by that place */
+cJSON *lib_all(void); /* the library object itself (id -> item), read only */
 int sb_streams_failed(unsigned tok); /* how many of its addons failed (kept for the last few requests) */
 int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int max);
 unsigned sb_streams_one(const char *type, const char *vid, int which, StreamPartCb part, StreamDoneCb done, void *ud);

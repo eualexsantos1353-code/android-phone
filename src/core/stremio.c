@@ -628,6 +628,7 @@ void sb_meta(const char *type, const char *id, void (*cb)(cJSON *, void *), void
 static cJSON *lib_arr(void) { cJSON *l = store_node("lib"); if (!cJSON_IsObject(l)) { l = cJSON_CreateObject(); store_set_node("lib", l); } return l; } /* the library of the person in use (an extra profile's: their own file) */
 /* the account's real library (main's), whoever is in use: what the sync pulls into and pushes from, never a person's file */
 static cJSON *root_lib(void) { cJSON *l = store_root_node("lib"); if (!cJSON_IsObject(l)) { l = cJSON_CreateObject(); store_root_set_node("lib", l); } return l; }
+cJSON *lib_all(void) { return lib_arr(); }
 cJSON *lib_get(const char *id) { return cJSON_GetObjectItemCaseSensitive(lib_arr(), id); }
 /* in the library: answered from an index of it (rebuilt when it changes: its version, or another library put in its
    place), not by walking its items (every poster on screen asks, every frame) */
@@ -1127,7 +1128,10 @@ static int stream_parse(Stream *o, const cJSON *s, const char *addon) {
   const cJSON *subs = js_arr(s, "subtitles"); o->nsubs = subs ? cJSON_GetArraySize(subs) : 0; if (o->nsubs) stream_subs_keep(o->url[0] ? o->url : o->ext, subs, addon);
   return 1;
 }
-typedef struct { unsigned tok; int pending, total, cancelled, count, keep; char vid[SB_VID]; StreamPartCb part; StreamDoneCb done; StreamAnsCb ans; void *ud; cJSON *own; } StreamReq;
+#include "core/organize.h"
+void toast(const char *msg, int ms, const char *key);
+#define NRES 72
+typedef struct { StreamGroup res[NRES]; int resIdx[NRES], nres; unsigned tok; int pending, total, cancelled, count, keep; char vid[SB_VID]; StreamPartCb part; StreamDoneCb done; StreamAnsCb ans; void *ud; cJSON *own; } StreamReq;
 /* an addon's answer asked by Taste's "plays here" check, kept 10 minutes: the stream list opened soon after takes it
    instead of asking that addon again (never older: an addon's links may not last) */
 #define KEPT_N 6
@@ -1149,13 +1153,20 @@ static void streams_answer(StreamPart *p, const cJSON *arr) {
   StreamReq *r = p->req; const cJSON *s;
   StreamGroup g; copy_str(g.name, sizeof g.name, p->name); int na = arr ? cJSON_GetArraySize(arr) : 0; if (!r->ans && na > 40) na = 40; /* the best-stream pick reads all of them, as the web does: a 4K-first addon lists its 1080p files late */
   g.items = calloc(na ? na : 1, sizeof(Stream)); g.n = 0;
-  if (arr) cJSON_ArrayForEach(s, arr) { if (g.n >= na) break; if (stream_parse(&g.items[g.n], s, p->name)) g.n++; }
+  int parsed = 0; Stream *all = sfilter_on() ? calloc(na ? na : 1, sizeof(Stream)) : NULL; /* Lumen: what the filter left out, in reserve */
+  if (arr) cJSON_ArrayForEach(s, arr) { if (g.n >= na || parsed >= na) break; Stream *q = &g.items[g.n]; if (!stream_parse(q, s, p->name)) continue; if (all) all[parsed] = *q; parsed++; if (sfilter_pass(q)) g.n++; }
+  if (all && !g.n && parsed && r->nres < NRES) { StreamGroup *rg = &r->res[r->nres]; *rg = g; rg->items = all; rg->n = parsed; r->resIdx[r->nres++] = p->idx; all = NULL; }
+  free(all);
   r->total += g.n; if (g.n) r->part(&g, p->idx, r->ud); else free(g.items);
 }
 static void stream_part_done(StreamPart *p) {
   StreamReq *r = p->req;
   --r->pending; if (!r->cancelled && r->ans) r->ans(r->pending, r->count, r->ud);
-  if (r->pending <= 0) { if (!r->cancelled) r->done(r->total, r->ud); cJSON_Delete(r->own); free(r); }
+  if (r->pending <= 0) {
+    if (!r->cancelled && !r->total && r->nres) { for (int i = 0; i < r->nres; i++) { r->total += r->res[i].n; r->part(&r->res[i], r->resIdx[i], r->ud); r->res[i].items = NULL; } /* nothing passed: the others, rather than an empty list */
+      toast("Nada passou no seu filtro: mostrando as outras fontes", 3500, NULL); }
+    for (int i = 0; i < r->nres; i++) free(r->res[i].items);
+    if (!r->cancelled) r->done(r->total, r->ud); cJSON_Delete(r->own); free(r); }
   free(p);
 }
 static void on_streams(int st, const unsigned char *b, size_t n, void *ud) {

@@ -169,6 +169,9 @@ void ph_streams_show(const Item *it, const char *vid, const char *epLabel);
 void  ph_streams_pick(const Item *it, const char *vid, const char *epLabel); /* the list itself, even with a download of it here */
 void ph_settings_open_about(void);
 
+void ph_order_open(const char *imdb);   /* an anime's order to watch (s_anime.c) */
+void ph_roleta_open(void);              /* the Roulette (s_roleta.c) */
+
 /* ---- the TV ---- */
 void cast_init(void);
 void cast_open(void);

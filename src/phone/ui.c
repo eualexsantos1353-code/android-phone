@@ -48,6 +48,7 @@ void card_at(const Item *it, float x, float y, float w, float h, int wide, int l
   if (coll && pressed) x += app_card_shake_dx(); /* (held anyway: a short soft shake) */
   lift_begin_z(key, pressed, hold, x, y, w, h, r, 0.04f);
   card_draw_wh(it, x, y, w, h, wide, label, 1);
+  if (it->tag[0]) { float tw = text_width(it->tag, F_TINY, 700, 0), pw = tw + 24, ph = 34; if (pw > w - 16) pw = w - 16; gfx_rrect(x + 8, y + 8, pw, ph, 12, RGBA(12, 10, 18, 205)); gfx_ring(x + 8, y + 8, pw, ph, 12, 1, WHITE_A(50)); text_draw(it->tag, x + 20, y + 8 + ph / 2 - text_line_height(F_TINY) / 2.0f, F_TINY, 700, WHITE_A(245), 0, pw - 22, ALIGN_LEFT); } /* Lumen: the card's own badge */
   lift_end(key, x, y, w, h, r);
   if (hold > 0) hold_trace_draw(x, y, w, h, r, hold);
 }

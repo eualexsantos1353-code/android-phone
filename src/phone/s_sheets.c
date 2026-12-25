@@ -22,6 +22,7 @@
 #include "screens/detail.h"
 #include "core/live.h"
 #include "core/notify.h"
+#include "core/later.h"
 
 /* ---- streams ---- */
 #define MAXS 1000 /* Lumen: as the TV (400 before: with many addons, the last ones to answer were left out) */
@@ -224,7 +225,7 @@ static void menu_play_(const Item *it, int pick) {
   if (pick) ph_streams_pick(it, vid, ep[0] ? ep : (it->epName[0] ? it->epName : NULL)); else ph_streams_show(it, vid, ep[0] ? ep : (it->epName[0] ? it->epName : NULL));
 }
 static struct { Item it; int n; struct { const char *icon; char label[96]; int what; } a[20]; double openAt; } M; /* openAt: the hold that opened it (its finger's lift picks nothing) */
-enum { A_PLAY, A_RESTART, A_DETAILS, A_LIB, A_SEEN, A_TRAILER, A_STREAMS, A_REVIEWS, A_PICK, A_DL, A_DISMISS, A_CHPLAY, A_CHSTREAMS, A_CHPIN, A_CHFORGET, A_MARKS, A_MORE };
+enum { A_PLAY, A_RESTART, A_DETAILS, A_LIB, A_SEEN, A_TRAILER, A_STREAMS, A_REVIEWS, A_PICK, A_DL, A_DISMISS, A_CHPLAY, A_CHSTREAMS, A_CHPIN, A_CHFORGET, A_MARKS, A_MORE, A_LATER };
 static void m_add(int what, const char *icon, const char *label) { if (M.n < 20) { M.a[M.n].what = what; M.a[M.n].icon = icon; snprintf(M.a[M.n].label, 96, "%s", label); M.n++; } }
 /* the marks' row (Taste): Love, Like, Not for me as three pills, the one it has lit; a tap marks (the one it has: taken away) */
 static void mk_tap(int m, int b) { (void)b; if (ph_last_press() < M.openAt) return; int was = taste_mark(M.it.id), now = was == m ? TASTE_NONE : m; taste_set_mark(M.it.id, M.it.type, now);
@@ -249,6 +250,7 @@ static void m_act(int i, int b) { (void)b; if (i < 0 || i >= M.n) return; if (ph
     case A_STREAMS: if (SCR == SCR_DETAIL) detail_open_streams(it.videoId); else ph_streams_pick(&it, it.videoId, it.epName); break;
     case A_DETAILS: { DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_DETAIL, &p, 0); break; }
     case A_LIB: if (lib_has(it.id) && SCR == SCR_LIB) { void ph_leave(const Item *it, int scope, int act); ph_leave(&it, 1, 1); break; } /* on the Library: it goes first, then it is removed */ lib_toggle(&it); if (lib_has(it.id)) { char pb[600]; ph_fly(sb_poster_of(&it, pb, sizeof pb), 2); } toast(lib_has(it.id) ? T("Added to Library") : T("Removed from Library"), 1600, NULL); app_refresh_boards(); break;
+    case A_LATER: { int on = later_toggle(&it); toast(on ? "Guardado em Ver depois" : "Tirado de Ver depois", 1600, NULL); app_refresh_boards(); break; }
     case A_DISMISS: { void ph_leave(const Item *it, int scope, int act); ph_leave(&it, 2, 3); break; } /* it shrinks and fades as the next ones close in, then it is dismissed */ /* the new episodes seen: out of Continue Watching until the next one (as the TV) */
     case A_SEEN: if (it.cw && !lib_is_marked_watched(&it)) { void ph_leave(const Item *it, int scope, int act); ph_leave(&it, 2, 2); break; } /* watched from Continue Watching: it leaves the row first */ { const cJSON *m = sb_meta_cached(it.type, it.id); lib_toggle_watched(&it, js_arr(m, "videos")); toast(lib_is_marked_watched(&it) ? T("Marked as watched") : T("Marked as unwatched"), 1600, NULL); card_mark_pop(it.id); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_refresh_watched(); break; }
     case A_TRAILER: detail_trailer(it.type, it.id, it.name); break;
@@ -301,6 +303,7 @@ void ph_menu_show(const Item *it) {
   if (!it->ep && best_on()) m_add(A_PICK, "lib_sort", T("Choose a stream")); /* Play takes the best fit: the list is one step away */
   CwInfo ci; if (lib_cw_info(it, &ci) && (!it->ep || !strcmp(ci.vid, it->videoId))) m_add(A_RESTART, "restart", T("Watch from the beginning"));
   m_add(A_LIB, lib_has(it->id) ? "minus" : "plus", T(lib_has(it->id) ? "Remove from Library" : "Add to Library")); /* (among the first, as the TV) */
+  if (!it->ep) m_add(A_LATER, "st_clock", later_has(it->id) ? "Tirar de Ver depois" : "Ver depois");
   if (it->cw && !it->ep) m_add(A_DETAILS, "info", T("Details")); /* (Continue Watching only: a tap on its card may start the player; elsewhere a tap opens the page already) */
   m_add(A_SEEN, lib_is_marked_watched(it) ? "eyeOff" : "eye", T(lib_is_marked_watched(it) ? "Mark as unwatched" : "Mark as watched"));
   if (SB_TASTE_MARKS && !strncmp(it->id, "tt", 2)) m_add(A_MARKS, "tm_none", ""); /* (Taste: Love, Like, Not for me) */
