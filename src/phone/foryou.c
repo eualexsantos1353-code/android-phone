@@ -26,7 +26,7 @@ static int on_mobile(void) { extern const char *crashrep_net(void); const char *
 /* the picks for now: the engine's row, of the kind Home shows (Series or Films picked), on mobile data the downloaded first */
 static void refresh(int filter) {
   if (fyVer == taste_version() && fyFilter == filter) return; fyVer = taste_version(); fyFilter = filter;
-  itemlist_clear(&fy); ItemList all; memset(&all, 0, sizeof all); taste_row(&all, 40); taste_moment(&fyM);
+  itemlist_clear(&fy); ItemList all; memset(&all, 0, sizeof all); taste_row(&all, filter ? 300 : 40); /* Lumen: Series or Movies chosen: looked for further down (the first forty may be all films) */ taste_moment(&fyM);
   { int L[TMD_N], n = 0; for (int i = 0; i < fyM.nchips && n < TMD_N; i++) if (fyM.chips[i] != TMD_MORE) L[n++] = fyM.chips[i];
     int mo[TMD_N], nm = taste_moods_more(mo, TMD_N); for (int i = 0; i < nm && n < TMD_N; i++) { int in = 0; for (int k = 0; k < n; k++) in |= L[k] == mo[i]; if (!in && mo[i] != TMD_MORE) L[n++] = mo[i]; }
     int same = n == npch; for (int i = 0; same && i < n; i++) { int in = 0; for (int k = 0; k < npch; k++) in |= pch[k] == L[i]; same = in; }
@@ -34,6 +34,7 @@ static void refresh(int filter) {
   fy.items = calloc(all.n ? (size_t)all.n : 1, sizeof(Item)); fy.n = 0;
   extern int ph_dl_done_any(const char *id); int mob = on_mobile();
   for (int pass = mob ? 0 : 1; pass < 2; pass++) for (int i = 0; i < all.n; i++) { const Item *it = &all.items[i];
+      if (fy.n >= 40) break;
       if (filter && strcmp(it->type, filter == 1 ? "series" : "movie")) continue;
       int dl = ph_dl_done_any(it->id); if (mob && (pass == 0) != (dl != 0)) continue; fy.items[fy.n++] = *it; }
   itemlist_clear(&all); }

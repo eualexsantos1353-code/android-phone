@@ -35,8 +35,8 @@ static Board B[2]; /* Home, Discover */
 static struct { Item it[NFEAT]; int n, load, gotM, gotS; ItemList m, sr; Scroll s; int idx, dragged; double touchAt; Tween dotW[NFEAT]; int dayPick; } F; /* dayPick: the first is the pick of the day */
 /* the spotlight's picture kept while a page beside this one is shown (Settings, Library): swiped back to, it is there at
    once, never loaded again as it comes in (the pages' many posters would have pushed it out of the budget) */
-static char keepUrl[600]; static int keepW, keepH, keepFit = 1;
-void ph_home_keep(void) { if (keepUrl[0] && keepW > 0) img_get_shaped(keepUrl, keepW, keepH, 0, keepFit); }
+static char keepUrl[600]; static int keepW, keepH, keepR, keepFit = 1;
+void ph_home_keep(void) { if (keepUrl[0] && keepW > 0) img_get_shaped(keepUrl, keepW, keepH, keepR, keepFit); }
 static int feat_keep(const Item *it) { return it->id[0] && (it->background[0] || it->poster[0]); }
 static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs: the first titles of its rows, in turn */
   if (F.n) return; int at[MAXR] = { 0 }, any = 1;
@@ -92,7 +92,8 @@ static float feat_draw(float y) {
   float cX = PAD, cY = y + INS_T + 36 + mh, cW = W - 2 * PAD, cH = hh - INS_T - 36 - 70 - mh, cR = 44; if (card) { bh = cH; }
   if (mh > 0) { text_draw("lumen", PAD, y + INS_T + 30, F_H1, 800, ACC2 | 0xff000000u, -1.2f, 0, ALIGN_LEFT); }
   int ffit = wide && !tab ? 2 : 1; /* (a phone sideways: the poster's own top kept, cut from the bottom only; no notch on top there) */
-  if (!F.n) { GLuint ot = swOn && swOld[0] ? img_get_shaped(swOld, (int)W, (int)bh, 0, ffit) : 0; gfx_clip_push(0, y, W, hh); if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1); else ph_box(0, y, W, hh, 0); gfx_clip_pop(); return hh; } /* (the new titles not known yet: the picture shown before stays) */
+  if (!F.n) { if (card) { GLuint oc = swOn && swOld[0] ? img_get_shaped(swOld, (int)cW, (int)cH, (int)cR, 1) : 0; if (!oc || !ph_picture(oc, cX, cY, cW, cH, cR, WHITE_A(255))) ph_box(cX, cY, cW, cH, cR); return hh; } /* Lumen: inside the card, never across the page */
+    GLuint ot = swOn && swOld[0] ? img_get_shaped(swOld, (int)W, (int)bh, 0, ffit) : 0; gfx_clip_push(0, y, W, hh); if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1); else ph_box(0, y, W, hh, 0); gfx_clip_pop(); return hh; } /* (the new titles not known yet: the picture shown before stays) */
   /* the strip: the finger moves it; let go, it settles on the page it was nearest (a flick goes one on); alone 5 s, it goes on */
   { static double drawnAt; if (drawnAt > 0 && app_now() - drawnAt > 0.3) F.touchAt += app_now() - drawnAt; drawnAt = app_now(); } /* (out of sight, its clock stops: back to it, as it was left, the one a page came from or goes back into still there) */
   ph_drag(0, y, W, hh - 120, &F.s, 0);
@@ -106,17 +107,18 @@ static float feat_draw(float y) {
   int ord[NFEAT], no = 0; for (int i = 0; i < F.n; i++) { float d = fabsf((i * W - F.s.pos) / W); if (d < 1) ord[no++] = i; } for (int a1 = 1; a1 < no; a1++) for (int b1 = a1; b1 > 0 && fabsf(ord[b1] * W - F.s.pos) > fabsf(ord[b1 - 1] * W - F.s.pos); b1--) { int tq = ord[b1]; ord[b1] = ord[b1 - 1]; ord[b1 - 1] = tq; }
   gfx_clip_push(0, y < 0 ? 0 : y, W, y < 0 ? hh + y : hh); /* (scrolled down: it ends where the spotlight ends, never below it) */
   float swk = 1; if (swOn) { /* the picture before, under the new one until it has come in */
-    GLuint ot = swOld[0] ? img_get_shaped(swOld, (int)W, (int)bh, 0, ffit) : 0; if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1);
+    int iw = card ? (int)cW : (int)W, ih = card ? (int)cH : (int)bh, ir = card ? (int)cR : 0, fi = card ? 1 : ffit; /* Lumen: the card's own cut (the page-wide one spilled out behind it as Series or Movies was chosen) */
+    GLuint ot = swOld[0] ? img_get_shaped(swOld, iw, ih, ir, fi) : 0; if (ot && card) ph_picture(ot, cX, cY, cW, cH, cR, WHITE_A(255)); else if (ot) gfx_image(ot, 0, y - boff, W, bh, 0, WHITE_A(255), 0, 0, 1, 1);
     if (!swReadyAt) { const Item *hi = &F.it[F.idx]; const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) sb_fill_item(&full, hm, hi->type); else full = *hi; char nb[600]; const char *bg = sb_bg_mid(&full, nb, sizeof nb);
-      if (!bg || !*bg || img_get_shaped(bg, (int)W, (int)bh, 0, ffit) || img_shaped_failed(bg, (int)W, (int)bh, 0, ffit)) swReadyAt = app_now(); }
+      if (!bg || !*bg || img_get_shaped(bg, iw, ih, ir, fi) || img_shaped_failed(bg, iw, ih, ir, fi)) swReadyAt = app_now(); }
     swk = sw_k(); }
   gfx_opacity_push(swk);
   { float f = clampf(F.s.pos / W, 0, (float)(F.n - 1)); int i0 = (int)floorf(f); if (i0 > F.n - 1) i0 = F.n - 1; float t = f - i0; t = t * t * (3 - 2 * t); /* the one going under, the next over it fading in: never an edge between them */
     for (int q = 0; q < 2; q++) { int i = i0 + q; if (i >= F.n || (q == 1 && t < 0.003f)) continue; const Item *hi = &F.it[i]; char buf[600];
       const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) { sb_fill_item(&full, hm, hi->type); if (!full.poster[0]) snprintf(full.poster, sizeof full.poster, "%s", hi->poster); } else full = *hi;
-      const char *bg = sb_bg_mid(&full, buf, sizeof buf); GLuint tx = bg && *bg ? (card ? img_get_shaped(bg, (int)cW, (int)cH, (int)cR, 1) : img_get_shaped(bg, (int)W, (int)bh, 0, ffit)) : 0; if (i == F.idx && bg) { snprintf(keepUrl, sizeof keepUrl, "%s", bg); keepW = (int)W; keepH = (int)bh; keepFit = ffit; } float k = q ? 1.05f - 0.05f * t : 1 + 0.03f * t; /* the old one drifts a little closer, the new settles in */
+      const char *bg = sb_bg_mid(&full, buf, sizeof buf); GLuint tx = bg && *bg ? (card ? img_get_shaped(bg, (int)cW, (int)cH, (int)cR, 1) : img_get_shaped(bg, (int)W, (int)bh, 0, ffit)) : 0; if (i == F.idx && bg) { snprintf(keepUrl, sizeof keepUrl, "%s", bg); keepW = card ? (int)cW : (int)W; keepH = card ? (int)cH : (int)bh; keepFit = card ? 1 : ffit; keepR = card ? (int)cR : 0; } float k = q ? 1.05f - 0.05f * t : 1 + 0.03f * t; /* the old one drifts a little closer, the new settles in */
       gfx_opacity_push(q ? t : 1); gfx_scale_push(k, k, W / 2, y + hh / 2); if (card) { if (!tx || !ph_picture(tx, cX, cY, cW, cH, cR, WHITE_A(255))) ph_box(cX, cY, cW, cH, cR); } else if (!tx || !ph_picture(tx, 0, py - boff, W, bh, 0, WHITE_A((int)(255 * (1 - 0.7f * gone))))) ph_box(0, y, W, hh, 0); gfx_scale_pop(); gfx_opacity_pop(); } }
-  { int nx = (F.idx + 1) % F.n; if (nx != F.idx) { const Item *ni = &F.it[nx]; const cJSON *nm = sb_meta_cached(ni->type, ni->id); Item nf; if (nm) sb_fill_item(&nf, nm, ni->type); else nf = *ni; char nb[600]; const char *nbg = sb_bg_mid(&nf, nb, sizeof nb); if (nbg && *nbg) img_get_shaped(nbg, (int)W, (int)bh, 0, ffit); } } /* the next title's picture asked ahead: on a big screen it takes a moment, and it is there when its turn comes */
+  { int nx = (F.idx + 1) % F.n; if (nx != F.idx) { const Item *ni = &F.it[nx]; const cJSON *nm = sb_meta_cached(ni->type, ni->id); Item nf; if (nm) sb_fill_item(&nf, nm, ni->type); else nf = *ni; char nb[600]; const char *nbg = sb_bg_mid(&nf, nb, sizeof nb); if (nbg && *nbg) { if (card) img_get_shaped(nbg, (int)cW, (int)cH, (int)cR, 1); else img_get_shaped(nbg, (int)W, (int)bh, 0, ffit); } } } /* the next title's picture asked ahead: on a big screen it takes a moment, and it is there when its turn comes */
   gfx_opacity_pop();
   { int i = 0; float px = 0; (void)i; (void)px;
     if (card) { gfx_rrect_v(cX, cY + cH * 0.38f, cW, cH * 0.62f, cR, BLACK_A(0), BLACK_A(235)); gfx_ring(cX, cY, cW, cH, cR, 1, WHITE_A(22)); } /* (the card: dark at its foot for its words) */
