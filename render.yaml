@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: lumen-junto-alexs
+    runtime: node
+    plan: free
+    rootDir: junto
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /ok
+    autoDeploy: false

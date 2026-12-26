@@ -164,8 +164,9 @@ public class MainActivity extends SDLActivity {
     public static void dlFinished(String t, String x, String art) { DownloadService.finished(t, x, art); }
     public static void askNotifications() { final MainActivity a = self; if (a == null || Build.VERSION.SDK_INT < 33) return; a.runOnUiThread(() -> { try { if (a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) a.requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 7702); } catch (Throwable e) { } }); }
     /* Lumen: a new episode's notice, or the widget, tapped: "series|tt..." for the native side to open */
-    static volatile String openT = ""; static void takeTitle(Intent i) { String t = i == null ? null : i.getStringExtra("openTitle"); if (t != null && t.length() < 160) { openT = t; i.removeExtra("openTitle"); } }
+    static volatile String openT = ""; static void takeTitle(Intent i) { android.net.Uri u = i == null ? null : i.getData(); if (u != null && "lumen".equals(u.getScheme()) && "junto".equals(u.getHost())) { String c = u.getLastPathSegment(); if (c != null && c.matches("[0-9]{6}")) openT = "junto|" + c; i.setData(null); return; } /* (a room's invitation tapped) */ String t = i == null ? null : i.getStringExtra("openTitle"); if (t != null && t.length() < 160) { openT = t; i.removeExtra("openTitle"); } }
     public static String takeOpenTitle() { String t = openT; openT = ""; return t; }
+    public static void shareText(String t) { MainActivity a = self; if (a == null) return; try { a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Convidar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { } }
     public static void alertsSync() { Context c = appCtx; if (c != null) Alerts.sync(c); }
     static volatile boolean openDl; public static boolean takeOpenDownloads() { boolean o = openDl; openDl = false; return o; }
     /* ---- what the logs need from the Java side (core/applog.c folds the files in at the next start; nativeLog is live) ----

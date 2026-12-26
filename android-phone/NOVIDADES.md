@@ -1,5 +1,4 @@
-- Tela inicial nova: banner de ponta a ponta, com episódio novo e estreia do que você salvou
-- Calendário de animes, séries e filmes, por semana ou mês
-- Sino: o celular avisa quando sai episódio novo, mesmo com o app fechado
-- Widget com o próximo episódio na tela do celular
-- Seu ano em história, preto puro e puxar para atualizar
+- Assistir junto: crie uma sala e veja o mesmo filme, no mesmo ponto, com outras pessoas
+- Pausar, pular ou trocar de episódio em um celular vale para todos
+- Convite por link ou código de 6 números
+- Entrar numa sala: fica na Busca

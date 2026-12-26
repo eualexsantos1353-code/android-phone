@@ -313,3 +313,5 @@ void pplat_cast_link(int on) { JNIEnv *e = env(); jmethodID m = sm(e, "castLink"
 /* Lumen: the calendar's file changed (core/calx.c): the notices and the widget read it again; a title asked for by one of them */
 void pplat_alerts_sync(void) { JNIEnv *e = env(); jmethodID m = vm("alertsSync", "()V"); if (m) { (*e)->CallStaticVoidMethod(e, cls(e), m); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); } }
 int pplat_take_open_title(char *out, size_t cap) { out[0] = 0; JNIEnv *e = env(); jmethodID m = vm("takeOpenTitle", "()Ljava/lang/String;"); if (m) jstr_copy(e, (jstring)(*e)->CallStaticObjectMethod(e, cls(e), m), out, cap); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); return out[0] != 0; }
+/* Lumen: a text to another app (a room's invitation): the phone's own share sheet */
+int pplat_share_text(const char *t) { JNIEnv *e = env(); jmethodID m = sm(e, "shareText", "(Ljava/lang/String;)V"); if (!m) return 0; jstring a = js(e, t); (*e)->CallStaticVoidMethod(e, cls(e), m, a); (*e)->DeleteLocalRef(e, a); if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; } return 1; }

@@ -321,6 +321,7 @@ static void pull_tick(Scroll *v) { v->stopTop = !v->drag && v->pos > -0.5f; if (
 static void pull_draw(float pos) { float busy = (float)(app_now() - pullAt), k = pos < 0 ? clampf(-pos / 92, 0, 1) : 0, a = busy < 1.6f ? 1 : k; if (a <= 0.02f || (busy >= 1.6f && !pullOn && pullMost > -92)) return; float cx = SB_W / 2, cy = INS_T + 44, r = 32; gfx_opacity_push(a); gfx_rrect(cx - r, cy - r, 2 * r, 2 * r, r, BLACK_A(170)); if (busy < 1.6f) spinner(cx, cy, 14); else { if (k >= 1) gfx_ring(cx - r, cy - r, 2 * r, 2 * r, r, 3, ACC2 | 0xff000000u); icon_draw_rot("restart", cx - 16, cy - 16, 32, WHITE_A(240), k * 270); } gfx_opacity_pop(); }
 /* the rows of the day, under Continue Watching */
 static float day_rows(Board *b, float y) { static float k[4][3]; static Scroll s[4][3]; static int init; if (!init) { init = 1; for (int i = 0; i < 4; i++) for (int q = 0; q < 3; q++) k[i][q] = -1; } int f = b->filter; if (f < 0 || f > 3) f = 0;
+  { extern float ph_junto_card(float); y += ph_junto_card(y); }
   if (!f) { extern float ph_year_banner(float); y += ph_year_banner(y); }
   y += row_draw_k("Hoje", day_row(f), 1, y, &s[f][0], -13, focus, b->fr == -13 ? b->fi : -1, &k[f][0]);
   static const char *const TT[4] = { "Top 10 de hoje", "Top 10 em S\xc3\xa9ries", "Top 10 em Filmes", "Top 10 em Animes" }; y += row_draw_k(TT[f], ten_row(f), 0, y, &s[f][1], -8, focus, b->fr == -8 ? b->fi : -1, &k[f][1]);

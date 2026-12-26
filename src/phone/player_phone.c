@@ -181,7 +181,9 @@ static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0
   { void ph_live_panel_state(int on); void ph_live_panel_open(Scroll *list); ph_live_panel_state(kind == 9); if (kind == 9) ph_live_panel_open(&panV); }
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
 static const float SPEEDS[6] = { 0.5f, 0.75f, 1, 1.25f, 1.5f, 2 };
-static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); }
+float player_speed_now(void) { return speed; } void player_speed_set(float s) { speed = s; pplat_rate(s); } /* Lumen: Assistir junto (s_junto.c): everyone at 1x */
+extern int ph_junto_on(void); extern void ph_junto_open(int pad); static void a_junto(int a, int b) { (void)a; (void)b; keep(); ph_junto_open(0); }
+static void a_speed(int i, int b) { (void)b; if (ph_junto_on() && SPEEDS[i] != 1) { toast("Na sala, todo mundo assiste em 1x", 2000, NULL); return; } speed = SPEEDS[i]; pplat_rate(speed); }
 static void a_tab(int i, int b) { (void)b; if (i < 0) subStyle = 1; else { subStyle = 0; player_tray_set_tab(i); } panV.pos = 0; panV2.pos = 0; }
 static void a_item(int c, int i) { player_tray_pick(c, i); keep(); if (player_tray_kind() == 3 || player_tray_kind() == 4) return; if (player_tray_kind() != 5 && panel == 1) {} }
 static void a_src(int i, int b) { (void)b; player_src_pick(i); }
@@ -632,9 +634,9 @@ void phone_player_draw(void) {
     /* the top: slides up as it goes */
     gfx_offset_push(0, -(1 - a) * 150); gfx_opacity_push(1 - seekK.v);
     gfx_rrect(SB_W / 2 - 36, 14, 72, 8, 4, WHITE_A(130)); /* a handle at the top: a swipe down closes it */
-    title_draw(48, SB_W - 680); /* (no back button: a swipe down or the phone's Back closes it) */
+    title_draw(48, SB_W - 680 - (player_is_trailer() ? 0 : 116)); /* (no back button: a swipe down or the phone's Back closes it) */
     { int cs = cast_icon_state(); if (cs == 0) gfx_opacity_push(0.5f); circle(TVX, TOPY, TOPR, cs == 3 ? "ph_cast_on" : "ph_cast", 0, a_tv, 0); /* (connected: the TV-connected icon, nothing else) */ if (cs == 0) gfx_opacity_pop();
-      if (cs == 2) { float ph = fmodf((float)app_now(), 1.2f) / 1.2f, rr = TOPR + 4 + 14 * ph; gfx_ring(TVX - rr, TOPY - rr, 2 * rr, 2 * rr, rr, 2.5f, col_alpha(ACC2 | 0xff000000u, 0.7f * (1 - ph))); } } circle(LOCKX, TOPY, TOPR, "lock", 0, a_lock, 0);
+      if (cs == 2) { float ph = fmodf((float)app_now(), 1.2f) / 1.2f, rr = TOPR + 4 + 14 * ph; gfx_ring(TVX - rr, TOPY - rr, 2 * rr, 2 * rr, rr, 2.5f, col_alpha(ACC2 | 0xff000000u, 0.7f * (1 - ph))); } } circle(LOCKX, TOPY, TOPR, "lock", 0, a_lock, 0); if (!player_is_trailer() && !player_live_channel()) circle(LOCKX - 116, TOPY, TOPR, "lm_people", ph_junto_on(), a_junto, 0); /* Lumen: Assistir junto */
     { Item it_; char v_[SB_VID]; const Stream *s_; if (player_now(&it_, v_, sizeof v_, &s_) && !strncmp(s_->url, "file:", 5)) { /* playing a download: where the download button would be, a quiet glass capsule saying it plays from the phone (no connection needed); a tap opens Downloads */
         dlMode = 0; const char *lb = T("On this phone"); float th = 2 * TOPR * 0.78f, tw2 = text_width(lb, 24, 700, 0), cw2 = 22 + 30 + 10 + tw2 + 24, cx2 = DLX + TOPR - cw2, cy2 = TOPY - th / 2;
         pglass(cx2, cy2, cw2, th, th / 2, BLACK_A(70), BLACK_A(115), 0, 0); gfx_ring(cx2, cy2, cw2, th, th / 2, 1.5f, WHITE_A(40));

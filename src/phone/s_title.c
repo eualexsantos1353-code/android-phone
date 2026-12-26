@@ -138,6 +138,7 @@ static void resume_act(int a, int b) { (void)a; (void)b; if (hold_ended()) retur
 /* Download: as Play (the best fit when on, else the streams), the film or the episode it is at */
 /* Download held: its streams, to choose the one to download (as Play held: the streams to play) */
 static void dl_streams(void) { if (!D.gotMeta) return; if (!is_series()) { ph_streams_download(&D.it, D.it.id, NULL); return; } int k = place_k(); if (k >= 0) { char nm[300]; ep_name(k, nm, sizeof nm); ph_streams_download(&D.it, D.eps[k].id, nm); } }
+extern int ph_junto_on(void); extern void ph_junto_open(int pad); static void junto_act(int a, int b) { (void)a; (void)b; ph_junto_open(2); } /* Lumen: watched at the same moment on several phones */
 static void dl_act(int a, int b) { (void)a; (void)b; if (!D.gotMeta || hold_ended()) return; if (!is_series()) { ph_download(&D.it, D.it.id, NULL); return; }
   { int k = place_k(); ph_episodes_download(&D.it, k >= 0 ? D.eps[k].id : NULL); return; } /* a series: pick its seasons and episodes */
   int k = place_k(); if (k >= 0) { char nm[300]; ep_name(k, nm, sizeof nm); ph_download(&D.it, D.eps[k].id, nm); } }
@@ -347,12 +348,12 @@ static void draw(void) { ph_fly_ready(&D.it);
      Download, My List, Trailer, Watched, Similar. All there from the start (no row that grows as things arrive) */
   { static Scroll pv; float h = 76, gap = 12, x = PAD - pv.pos, x0 = x; int hasTr = !D.gotMeta || trailer_available(D.meta, D.it.id);
     int mk = taste_mark(D.it.id); /* (Taste: this profile's mark, cycled by the pill after Watched) */
-    const char *ic[8] = { "play", "ph_down", lib_has(D.it.id) ? "ph_lib" : "ph_plus" /* (in the Library: its own sign, the bar's; the tick is Watched's alone) */, "trailer", lib_is_marked_watched(&D.it) ? "check" : "eye", taste_mark_icon(mk), "collection", "similar" };
-    char rl[120]; snprintf(rl, sizeof rl, "%s%s%s", T("Resume"), resLeft[0] ? "  \xc2\xb7  " : "", resLeft); const char *lb[8] = { resume ? rl : T("Play"), T("Download"), T("My List"), T("Trailer"), T("Watched"), taste_mark_name(mk), T("Collection"), T("Similar") };
-    HitFn fn[8] = { resume ? resume_act : title_play, dl_act, list_act, trailer_act, seen_act, mark_act, coll_open, similar_act };
+    const char *ic[9] = { "play", "ph_down", lib_has(D.it.id) ? "ph_lib" : "ph_plus" /* (in the Library: its own sign, the bar's; the tick is Watched's alone) */, "trailer", lib_is_marked_watched(&D.it) ? "check" : "eye", taste_mark_icon(mk), "collection", "similar", "lm_people" };
+    char rl[120]; snprintf(rl, sizeof rl, "%s%s%s", T("Resume"), resLeft[0] ? "  \xc2\xb7  " : "", resLeft); const char *lb[9] = { resume ? rl : T("Play"), T("Download"), T("My List"), T("Trailer"), T("Watched"), taste_mark_name(mk), T("Collection"), T("Similar"), "Assistir junto" };
+    HitFn fn[9] = { resume ? resume_act : title_play, dl_act, list_act, trailer_act, seen_act, mark_act, coll_open, similar_act, junto_act };
     ph_drag(0, y - 6, SB_W, h + 12, &pv, 0); scroll_tick(&pv);
-    static Tween onT[8]; static unsigned onG; if (onG != D.gen) { onG = D.gen; for (int q = 0; q < 8; q++) tween_set(&onT[q], (q == 2 && lib_has(D.it.id)) || (q == 4 && lib_is_marked_watched(&D.it)) || (q == 5 && mk != TASTE_NONE)); } /* (opened: as they are, no animation) */
-    for (int i = 0; i < 8; i++) { if (i == 3 && !hasTr) continue; if (i == 5 && (!SB_TASTE_MARKS || strncmp(D.it.id, "tt", 2))) continue; if (i == 6 && !CL.key[0]) continue; /* (the collection: once it is known) */ int main = i == 0, on = (i == 2 && lib_has(D.it.id)) || (i == 4 && lib_is_marked_watched(&D.it)) || (i == 5 && mk != TASTE_NONE);
+    static Tween onT[9]; static unsigned onG; if (onG != D.gen) { onG = D.gen; for (int q = 0; q < 9; q++) tween_set(&onT[q], (q == 2 && lib_has(D.it.id)) || (q == 4 && lib_is_marked_watched(&D.it)) || (q == 5 && mk != TASTE_NONE)); } /* (opened: as they are, no animation) */
+    static const int OR[9] = { 0, 1, 2, 8, 3, 4, 5, 6, 7 }; for (int oi = 0; oi < 9; oi++) { int i = OR[oi]; if (i == 3 && !hasTr) continue; if (i == 5 && (!SB_TASTE_MARKS || strncmp(D.it.id, "tt", 2))) continue; if (i == 6 && !CL.key[0]) continue; /* (the collection: once it is known) */ int main = i == 0, on = (i == 2 && lib_has(D.it.id)) || (i == 4 && lib_is_marked_watched(&D.it)) || (i == 5 && mk != TASTE_NONE) || (i == 8 && ph_junto_on());
       tween_to(&onT[i], on, 0.38f, EASE_OUT); tween_tick(&onT[i], phDt); float ok = onT[i].v; /* toggled: the colour fills in, the icon turns into the other one with a little pop */
       int bare = !main && SB_W <= SB_H && SB_W < 1000; /* a phone upright: the obvious ones by their icon alone (with room, sideways or on a tablet, their names too) */
       float w = bare ? h : text_width(lb[i], F_SMALL + 1, 800, 0) + 40 + 14 + 48; if (main) { static Tween mw; static unsigned mg; if (mg != D.gen || mw.v <= 0) { mg = D.gen; tween_set(&mw, w); } tween_to(&mw, w, 0.3f, EASE_WEB); tween_tick(&mw, phDt); w = mw.v; } /* (its words changing: it glides to its new width) */

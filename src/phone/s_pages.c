@@ -516,7 +516,8 @@ static void close_act(int a, int b) { (void)a; (void)b; so_key_back(); }
 /* Lumen: Home's categories, at the top of an empty search: a tap takes Home to that row */
 int ph_home_cats(const char **nm, int *ix, int max); void ph_home_goto_cat(int i);
 static void cat_go(int i, int b) { (void)b; ph_home_goto_cat(i); Q.editing = 0; phone_keyboard(0); search_layer_close(); if (SCR != SCR_HOME) app_go(SCR_HOME, NULL, 0); }
-static float q_cats(float y) { const char *nm[60]; int ix[60], n = ph_home_cats(nm, ix, 60); if (n <= 0) return 0; float y0 = y, x = PAD; text_draw(T("Categories"), PAD, y, F_H2 - 2, 800, TXT, -0.3f, 0, ALIGN_START); y += 54;
+static void room_go(int a, int b) { (void)a; (void)b; extern void ph_junto_open(int); Q.editing = 0; phone_keyboard(0); ph_junto_open(1); }
+static float q_cats(float y) { const char *nm[60]; int ix[60], n = ph_home_cats(nm, ix, 60); float y0 = y, x = PAD; { float w = SB_W - 2 * PAD, h = 84; gfx_rrect(PAD, y, w, h, 24, WHITE_A((int)(14 + 20 * press_k(PAD, y, w, h)))); icon_draw("lm_people", PAD + 24, y + 22, 40, ACC3 | 0xff000000u); text_draw("Entrar numa sala", PAD + 84, y + 14, F_BODY, 700, TXT, 0, 0, ALIGN_LEFT); text_draw("Assistir junto, com o c\xc3\xb3""digo de 6 n\xc3\xbameros", PAD + 84, y + 46, F_TINY + 1, 500, TXT2, 0, w - 100, ALIGN_LEFT); hit_act(PAD, y, w, h, room_go, 0, 0); y += h + 30; } if (n <= 0) return y - y0; text_draw(T("Categories"), PAD, y, F_H2 - 2, 800, TXT, -0.3f, 0, ALIGN_START); y += 54;
   for (int i = 0; i < n; i++) { float w = fminf(text_width(nm[i], F_SMALL, 700, 0), SB_W - 2 * PAD - 44) + 44, h = 56; if (x > PAD && x + w > SB_W - PAD) { x = PAD; y += h + 12; } gfx_rrect(x, y, w, h, h / 2, WHITE_A((int)(18 + 26 * press_k(x, y, w, h)))); text_draw(nm[i], x + 22, y + h / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, WHITE_A(230), 0, w - 40, ALIGN_LEFT); hit_act(x, y, w, h, cat_go, ix[i], 0); x += w + 12; }
   return y + 56 + 30 - y0; }
 static void q_draw(void) {

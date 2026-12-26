@@ -1,0 +1,1 @@
+{ "name": "lumen-junto", "version": "1.0.0", "private": true, "description": "Assistir junto, do Lumen: salas que mantem o filme no mesmo ponto em varios celulares", "main": "server.js", "scripts": { "start": "node server.js" }, "engines": { "node": ">=18" } }
