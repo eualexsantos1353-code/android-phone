@@ -1115,6 +1115,9 @@ static void ptr_settle(double now) { if (!PTR.hasHv) return; const Hit *h = hit_
    for it: a hand resting on the remote moved the controls about) */
 static double ptrHushAt;
 static void ptr_hush(void) { PTR.on = 0; PTR.hasHv = 0; if (!PTR.tvHid || NOW - ptrHushAt > 1) { ptrHushAt = NOW; PTR.tvHid = 1; plat_pointer_visible(0); } }
+#ifdef SB_PHONE
+int ph_sheet_on(void);
+#endif
 static void ptr_frame(void) { if (player_open()) { if (PTR.on) ptr_hush(); PTR.dirty = 0; return; } if (!PTR.on || !PTR.dirty) return; PTR.dirty = 0; double now = NOW;
   if (PTR.down) return; /* pressed: a hand's tremble must not move the press onto the next card */
   ptr_settle(now); const Hit *d = hit_at(PTR.x, PTR.y);
@@ -1129,6 +1132,9 @@ void app_pointer_button(int down, float x, float y) {
   if (down) { ptr_show(); idle_touch();
     if (PTR.okKeyAt && now - PTR.okKeyAt < PTR_DEDUPE) { PTR.eatUp = 1; return; } /* the OK key of this same press came first */
     PTR.clickAt = now;
+#ifdef SB_PHONE
+    if (player_open() && ph_sheet_on()) { const Hit *o = hit_at(x, y); if (o && o->act) { PTR.down = 3; PTR.act = *o; } return; } /* Lumen: a sheet over the film (the room's, the TV's): its own buttons answer, never the film's play and pause */
+#endif
     if (player_open()) { ptr_hush(); PTR.down = 4; key_core(K_OK, 1, 0); return; } /* playing: a click is OK */
     const Hit *d = hit_at(x, y); if (!d) return;
     if (d->act) { PTR.down = 3; PTR.act = *d; return; }
@@ -1191,6 +1197,9 @@ static void key_core(int k, int down, int repeat) {
   if (down) keyHeld = repeat != 0;
   if (k == K_OK) okDown = down;
   if (player_open() && streams_over_player()) { if (down && !(k == K_OK && repeat)) streams_over_key(k); return; } /* a channel's streams over the picture: the sheet has the keys */
+#ifdef SB_PHONE
+  if (player_open() && app_overlay && ph_sheet_on()) { if (down && k != K_OK) app_overlay->key(k); return; } /* (Back closes the sheet over the film) */
+#endif
   if (player_open()) { if (!(k == K_OK && repeat && down)) player_key(k, down); return; }
   if (!down) { if (k == K_OK) ok_up(); return; }
   /* the pointer appearing or hiding is the TV's own doing (it hides by itself, and shows when the remote is
