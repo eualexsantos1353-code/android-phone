@@ -10,7 +10,7 @@ void anix_tick(void);
 unsigned anix_gen(void);                       /* moves when anything here changed */
 int  anix_follow(const char *id);              /* in the Library, or started */
 double anix_monday(void);                      /* this week's first moment, the TV's own time */
-int  anix_week(const AniAir **out);            /* this week's episodes, soonest first; -1 on its way */
+int  anix_week(const AniAir **out);            /* this week's and the next one's episodes, soonest first; -1 on its way */
 int  anix_today(ItemList *out);                /* today's, the followed first */
 int  anix_behind(ItemList *out);               /* followed shows still airing with episodes not seen (tag: how many) */
 int  anix_sequels(ItemList *out);              /* a next season, a film, an OVA of what was watched, not seen yet */

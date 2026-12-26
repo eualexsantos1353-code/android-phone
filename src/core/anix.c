@@ -108,13 +108,14 @@ static void week_built(void *ud) { (void)ud; free(wk); wk = calloc((size_t)nraw 
 static void week_page(void);
 static void on_week(int st, const unsigned char *b, size_t len, void *ud) {
   (void)len; (void)ud; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *pg = js_obj(js_obj(j, "data"), "Page"), *x;
-  if (!pg) { fprintf(stderr, "[anix] week: no answer (%d)\n", st); net_json_free(j); free(raw); raw = NULL; nraw = 0; wkSt = nwk ? 2 : 3; wkAsked = app_now() - 3 * 3600 + 90; gen++; return; } /* (again in a minute and a half) */
+  if (!pg && wkPage > 3 && nraw > 60) { fprintf(stderr, "[anix] week: page %d gave no answer (%d): what came is kept\n", wkPage, st); wkPage = 99; } /* Lumen: two weeks are asked, soonest first: this one is in already */
+  else if (!pg) { fprintf(stderr, "[anix] week: no answer (%d)\n", st); net_json_free(j); free(raw); raw = NULL; nraw = 0; wkSt = nwk ? 2 : 3; wkAsked = app_now() - 3 * 3600 + 90; gen++; return; } /* (again in a minute and a half) */
   cJSON_ArrayForEach(x, js_arr(pg, "airingSchedules")) { const cJSON *m = js_obj(x, "media"); const char *f = js_str(m, "format", ""); if (!m || js_bool(m, "isAdult", 0) || strcmp(js_str(m, "countryOfOrigin", ""), "JP") || (strcmp(f, "TV") && strcmp(f, "ONA"))) continue;
     Raw *g = realloc(raw, (size_t)(nraw + 1) * sizeof *g); if (!g) break; raw = g; Raw *r = &raw[nraw++]; memset(r, 0, sizeof *r); r->al = (int)js_num(m, "id", 0); r->ep = (int)js_num(x, "episode", 0); r->at = js_num(x, "airingAt", 0); r->pop = (int)js_num(m, "popularity", 0); item_of(&r->it, m); }
-  int more = js_bool(js_obj(pg, "pageInfo"), "hasNextPage", 0); net_json_free(j); if (more && wkPage < 8) { wkPage++; week_page(); return; }
+  int more = js_bool(js_obj(pg, "pageInfo"), "hasNextPage", 0); net_json_free(j); if (more && wkPage < 16) { wkPage++; week_page(); return; }
   int *ids = calloc((size_t)nraw + 1, sizeof(int)); if (!ids) return; for (int i = 0; i < nraw; i++) ids[i] = raw[i].al; map_ask(ids, nraw, week_built, NULL); free(ids);
 }
-static void week_page(void) { char q[700]; snprintf(q, sizeof q, "{Page(page:%d,perPage:50){pageInfo{hasNextPage}airingSchedules(airingAt_greater:%.0f,airingAt_lesser:%.0f,sort:TIME){episode airingAt media{countryOfOrigin " MF "}}}}", wkPage, wkMon - 1, wkMon + 7 * 86400.0); gql(q, on_week, NULL); }
+static void week_page(void) { char q[700]; snprintf(q, sizeof q, "{Page(page:%d,perPage:50){pageInfo{hasNextPage}airingSchedules(airingAt_greater:%.0f,airingAt_lesser:%.0f,sort:TIME){episode airingAt media{countryOfOrigin " MF "}}}}", wkPage, wkMon - 1, wkMon + 14 * 86400.0); gql(q, on_week, NULL); }
 static void week_want(void) { double mon = anix_monday(); if (wkSt == 1) return; if (wkSt && mon == wkMon && app_now() - wkAsked < 3 * 3600) return; if (mon != wkMon) { nwk = 0; wkSt = 0; } wkMon = mon; wkAsked = app_now(); if (wkSt != 2) wkSt = 1; else { wkSt = 1; } wkPage = 1; free(raw); raw = NULL; nraw = 0; week_page(); }
 int anix_week(const AniAir **out) { seen = 1; week_want(); *out = wk; return nwk ? nwk : wkSt == 1 ? -1 : 0; }
 int anix_today(ItemList *out) {
