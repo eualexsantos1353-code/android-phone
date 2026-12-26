@@ -80,3 +80,4 @@ int anime_items(int k, ItemList *out) {
   out->items = calloc((size_t)A->ready.n, sizeof(Item)); if (!out->items) return 0;
   memcpy(out->items, A->ready.items, (size_t)A->ready.n * sizeof(Item)); out->n = out->total = A->ready.n; return out->n;
 }
+void anime_refresh(void) { for (int k = 0; k < ANIME_ROWS; k++) R[k].askedAt = 0; }

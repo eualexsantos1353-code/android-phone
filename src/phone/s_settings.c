@@ -102,8 +102,9 @@ static float row_base(float y, const char *icon, uint32_t tint, const char *labe
 static void nav_row(float y, const char *icon, uint32_t tint, const char *label, const char *sub, int page) { rres = 80; row_base(y, icon, tint, label, sub, RH); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, page_act, page, 0); }
 /* a switch: the key holds "true" / "false" */
 static const char *swKeys[16]; static int nsw;
-static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
+static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; static const char *const OFF[] = { "nerdStats", "dlWifi", "seekPreviewsTorrent", "nightMode", "sf_cam", "sf_nohdr", "pureBlack", "barShrink" }; int def = 1; for (int q = 0; q < (int)(sizeof OFF / sizeof *OFF); q++) def &= strcmp(k, OFF[q]) != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "pureBlack")) ph_theme_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
   if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
+static void rate_open_act(int a, int b) { (void)a; (void)b; extern void ph_rate_open(void); ph_rate_open(); }
 static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 16) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
 static const char *chKeys[16]; static const Opt *chOpts[16]; static int chN[16], nch;
@@ -451,6 +452,7 @@ static void ar_load(void) { static CatalogDef defs[128]; int nd = sb_home_defs(d
   { const cJSON *ads = sb_addons(), *ad; arFN = 0; for (int i = 0; i < arN && arFN < AR_MAX; i++) { if (arS[i].kind != 3 || arS[i].d < 0 || arS[i].d >= nd) continue; const char *nm = NULL; size_t best = 0; /* (a catalog's addon: the one whose address starts its own) */
       if (ads) cJSON_ArrayForEach(ad, ads) { char base[SB_ADDON_BASE]; addon_base(ad, base, sizeof base); size_t bl = strlen(base); if (bl > best && !strncmp(defs[arS[i].d].url, base, bl)) { best = bl; nm = addon_name(ad); } }
       if (nm && *nm) { snprintf(arF[arFN].key, sizeof arF[0].key, "%s", arS[i].key); snprintf(arF[arFN].from, sizeof arF[0].from, "%s", nm); arFN++; } } }
+  { int k = 0; for (int i = 0; i < arN; i++) if (arS[i].kind != 4) arS[k++] = arS[i]; arN = k; } /* Lumen: For you is not a row of Home now */
   { const char *lay = store_get("homeLayout", ""); if (!strstr(lay, "\"fy\"")) for (int i = 0; i < arN; i++) if (arS[i].kind == 4) arS[i].hidden = 0; } /* (For you: shown on the phone unless hidden here) */
   if (!store_get("homeLayout", "")[0]) { int f = -1, c = -1; for (int i = 0; i < arN; i++) { if (arS[i].kind == 4) f = i; if (arS[i].kind == 0) c = i; } /* (none saved: For you right after Continue Watching, as Home has it) */
     if (f > c + 1 && c >= 0) { HomeSlot t = arS[f]; memmove(&arS[c + 2], &arS[c + 1], sizeof t * (size_t)(f - c - 1)); arS[c + 1] = t; } }
@@ -661,7 +663,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_AUDIO: title = T("Audio"); break; /* (gone: its one row is in Playback) */
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
-    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 3);
+    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 4); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y += RH; sw_row(y, "Preto puro", "Fundo todo preto, economiza bateria em tela OLED", "pureBlack", 0); y += RH; sw_row(y, "Barra que encolhe", "A barra de baixo diminui quando voc\xc3\xaa desce a p\xc3\xa1gina", "barShrink", 0); y += RH; act_row(y, NULL, 0, "Avaliar o que eu vi", "Ajuda o Lumen a escolher as sugest\xc3\xb5""es", rate_open_act, 0); y = grp_end(); grp(y, 3);
       ch_row(y, "Tema", NULL, "phTheme", PHTHEME, N(PHTHEME), "lumen"); y += RH; /* Lumen celular: the navy and purple look */
       ch_row(y, T("Accent colour"), NULL, "accent", ACCENTS, N(ACCENTS), "logo"); y += RH;
       ch_row(y, T("Spoilers"), NULL, "spoilers", SPOILO, N(SPOILO), "off"); y = grp_end();

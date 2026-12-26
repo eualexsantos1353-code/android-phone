@@ -35,7 +35,7 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        self = this; appCtx = getApplicationContext(); if (getIntent() != null && getIntent().getBooleanExtra("openDownloads", false)) openDl = true; /* (started from the downloads' notification) */
+        self = this; appCtx = getApplicationContext(); if (getIntent() != null && getIntent().getBooleanExtra("openDownloads", false)) openDl = true; takeTitle(getIntent()); /* (started from the downloads' notification) */
         /* development: test settings as the native side reads them from its environment
            (adb shell am start -n app.stremioorigin.phone/.MainActivity --es env "SB_UPD_GH=http://127.0.0.1:8765/r.json") */
         String env = getIntent() != null && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 ? getIntent().getStringExtra("env") : null; /* (debug builds only: another app could start a release build with these) */
@@ -163,6 +163,10 @@ public class MainActivity extends SDLActivity {
     public static void dlNotify(String t, String x, int p, String sub, String lines, String art) { DownloadService.update(t, x, p, sub, lines, art); }
     public static void dlFinished(String t, String x, String art) { DownloadService.finished(t, x, art); }
     public static void askNotifications() { final MainActivity a = self; if (a == null || Build.VERSION.SDK_INT < 33) return; a.runOnUiThread(() -> { try { if (a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) a.requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 7702); } catch (Throwable e) { } }); }
+    /* Lumen: a new episode's notice, or the widget, tapped: "series|tt..." for the native side to open */
+    static volatile String openT = ""; static void takeTitle(Intent i) { String t = i == null ? null : i.getStringExtra("openTitle"); if (t != null && t.length() < 160) { openT = t; i.removeExtra("openTitle"); } }
+    public static String takeOpenTitle() { String t = openT; openT = ""; return t; }
+    public static void alertsSync() { Context c = appCtx; if (c != null) Alerts.sync(c); }
     static volatile boolean openDl; public static boolean takeOpenDownloads() { boolean o = openDl; openDl = false; return o; }
     /* ---- what the logs need from the Java side (core/applog.c folds the files in at the next start; nativeLog is live) ----
        an uncaught Java exception: its whole stack, kept in <files>/java_crash.txt before the app goes;
@@ -361,7 +365,7 @@ public class MainActivity extends SDLActivity {
         return true;
     }
 
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (installStatus(i)) return; if (i != null && i.getBooleanExtra("openDownloads", false)) openDl = true; }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (installStatus(i)) return; if (i != null && i.getBooleanExtra("openDownloads", false)) openDl = true; takeTitle(i); }
     public static void haptic() { final MainActivity a = self; if (a == null) return; a.runOnUiThread(() -> { if (mLayout != null) mLayout.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS, android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING); }); }
 
     /* the screen's brightness for this window (0..1; below 0: read only; -1 back: the phone's own) */

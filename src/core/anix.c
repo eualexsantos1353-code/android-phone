@@ -235,6 +235,7 @@ int anix_order(const char *im, const AniOrd **out) { *out = NULL; if (!im || str
   if (OD.st == 2) return -1; if (OD.st == 4) return 0; *out = OD.out; return OD.nout; }
 
 void anix_tick(void) {
+  { extern void calx_tick(void); calx_tick(); }
   fj_tick(); if (!seen || player_open()) return;
   if (lib_version() != scanLv || !scanAt || app_now() - scanAt > 1800) { if (!scanAt || app_now() - scanAt > 2) scan(); }
   if (recDirty) { static double at; if (app_now() - at > 1.2) { at = app_now(); recDirty = 0; changed(1); } } /* (the answers of a moment together: the rows are built once) */

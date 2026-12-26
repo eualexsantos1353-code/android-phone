@@ -20,8 +20,8 @@
 /* the same as the TV's: All, Movies, Series, In progress, Watched, Not watched (each with its count), four orders
    (recently added, recently watched, A-Z, newest), then Downloads: what is kept on the phone */
 #define LNF 7
-static const char *LF_LB[LNF] = { "All", "Movies", "Series", "In progress", "Watched", "Not watched", "Collections" };
-static const int LF_ORD[LNF] = { 0, 5, 1, 2, 3, 4, 6 }; /* as shown: All, Not watched, then Movies, Series, In progress, Watched */
+static const char *LF_LB[LNF] = { "All", "Movies", "Series", "Vendo", "Terminei", "Quero ver", "Collections" }; /* Lumen: by where the person is with each */
+static const int LF_ORD[LNF] = { 0, 3, 5, 4, 1, 2, 6 }; /* as shown: All, watching, to watch, finished, then Movies, Series */
 static void lib_filter(int a, int b);
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
@@ -126,10 +126,11 @@ static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version
 static void goal_pick(int i) { static const int G[] = { 25, 50, 100, 150, 200, 365 }; if (i < 0 || i > 5) return; char v[8]; snprintf(v, sizeof v, "%d", G[i]); store_set("yearGoal", v); YR.goal = G[i]; }
 static void goal_act(int a, int b) { (void)a; (void)b; const char *o[6] = { "25", "50", "100", "150", "200", "365" }; int cur = YR.goal == 25 ? 0 : YR.goal == 50 ? 1 : YR.goal == 150 ? 3 : YR.goal == 200 ? 4 : YR.goal == 365 ? 5 : 2; choices_open(T("Films this year"), o, 6, cur, goal_pick); }
 static const char *ago_txt(double ms, char *o, size_t n) { double d = ((double)time(NULL) * 1000 - ms) / 86400000.0; if (d < 1) snprintf(o, n, "%s", T("today")); else if (d < 2) snprintf(o, n, "%s", T("yesterday")); else { char k[16]; snprintf(k, sizeof k, "%d", (int)d); snprintf(o, n, "%s", T1("{n} days ago", "n", k)); } return o; }
+static void year_open_act(int a, int b) { (void)a; (void)b; extern void ph_year_open(void); ph_year_open(); }
 static float year_card(float y) { /* Lumen (the prototype's diary): three tiles, the 52 weeks, the year's goal (a tap changes it), the last watched */
   float x = PAD, w = SB_W - 2 * PAD, y0 = y, g = 16;
   char yr[16]; { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); snprintf(yr, sizeof yr, "%d", tm.tm_year + 1900); }
-  char ttl[64]; snprintf(ttl, sizeof ttl, "%s %s", T("Your year"), yr); text_draw(ttl, x, y, F_H2 - 6, 800, TXT, -0.3f, 0, ALIGN_LEFT); y += text_line_height(F_H2 - 6) + 14;
+  char ttl[64]; snprintf(ttl, sizeof ttl, "%s %s", T("Your year"), yr); text_draw(ttl, x, y, F_H2 - 6, 800, TXT, -0.3f, 0, ALIGN_LEFT); { const char *vb = "Ver em hist\xc3\xb3ria"; float vw = text_width(vb, F_SMALL, 700, 0) + 36; gfx_rrect(x + w - vw, y - 6, vw, 46, 23, WHITE_A((int)(22 + 24 * press_k(x + w - vw, y - 6, vw, 46)))); text_draw(vb, x + w - vw + 18, y + 17 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, WHITE_A(230), 0, 0, ALIGN_LEFT); hit_act(x + w - vw - 6, y - 12, vw + 12, 58, year_open_act, 0, 0); } y += text_line_height(F_H2 - 6) + 14;
   const char *lb[3] = { T("films"), T("titles"), T("hours") }; int v[3] = { YR.films, YR.titles, YR.hours }; float tw = (w - 2 * g) / 3, th = 118;
   for (int i = 0; i < 3; i++) { float tx = x + i * (tw + g); char n[16]; snprintf(n, sizeof n, "%d", v[i]); gfx_rrect(tx, y, tw, th, 26, WHITE_A(14));
     text_draw(n, tx + 20, y + 18, F_H1, 900, TXT, -0.5f, 0, ALIGN_LEFT); text_draw(lb[i], tx + 20, y + 18 + text_line_height(F_H1), F_SMALL, 600, TXT2, 0, 0, ALIGN_LEFT); }
@@ -512,12 +513,19 @@ static void q_tick(float dt) { (void)dt; link_sync(); if (qLink[0] && !qLinkHint
   if (!Q.asked && Q.q[0] && app_now() - Q.typedAt > 0.45) { Q.asked = 1; q_ask(); } }
 static void so_key_back(void);
 static void close_act(int a, int b) { (void)a; (void)b; so_key_back(); }
+/* Lumen: Home's categories, at the top of an empty search: a tap takes Home to that row */
+int ph_home_cats(const char **nm, int *ix, int max); void ph_home_goto_cat(int i);
+static void cat_go(int i, int b) { (void)b; ph_home_goto_cat(i); Q.editing = 0; phone_keyboard(0); search_layer_close(); if (SCR != SCR_HOME) app_go(SCR_HOME, NULL, 0); }
+static float q_cats(float y) { const char *nm[60]; int ix[60], n = ph_home_cats(nm, ix, 60); if (n <= 0) return 0; float y0 = y, x = PAD; text_draw(T("Categories"), PAD, y, F_H2 - 2, 800, TXT, -0.3f, 0, ALIGN_START); y += 54;
+  for (int i = 0; i < n; i++) { float w = fminf(text_width(nm[i], F_SMALL, 700, 0), SB_W - 2 * PAD - 44) + 44, h = 56; if (x > PAD && x + w > SB_W - PAD) { x = PAD; y += h + 12; } gfx_rrect(x, y, w, h, h / 2, WHITE_A((int)(18 + 26 * press_k(x, y, w, h)))); text_draw(nm[i], x + 22, y + h / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, WHITE_A(230), 0, w - 40, ALIGN_LEFT); hit_act(x, y, w, h, cat_go, ix[i], 0); x += w + 12; }
+  return y + 56 + 30 - y0; }
 static void q_draw(void) {
   float fieldY = SB_H - (KB_H > INS_B ? KB_H : INS_B) - 18 - 88, top = INS_T + 88; /* the field rides on the keyboard */
   ph_drag(0, top, SB_W, fieldY - top, &Q.v, 1); scroll_tick(&Q.v);
   float y = top + 10 - Q.v.pos;
   for (int i = 0; i < Q.nd; i++) if (Q.res[i].n > 0) { char t[200]; snprintf(t, sizeof t, "%s", Q.defs[i].title); for (char *c = t; *c; c++) if (*c != ' ' && *c != '.' && (unsigned char)*c != 0xc2 && (unsigned char)*c != 0xb7 && *c != '-') { text_draw(t, PAD, y, F_H2 - 2, 800, TXT, -0.3f, SB_W - 2 * PAD, ALIGN_START); y += 52; break; } /* no heading when it has no words */ y += poster_grid(&Q.res[i], y, q_focus, i, Q.fr == i ? Q.fi : -1) + 20; }
   if (Q.q[0] && Q.asked && Q.got < Q.nd) spinner(SB_W / 2, y + 50, 20);
+  if (!Q.q[0] && !qLink[0]) y += q_cats(y);
   if (qLink[0] && !qLinkHint) { /* the link's card: what it is and where from, the play mark on the accent; a tap plays it */
     char nm[200], host[96]; link_label(nm, sizeof nm, host, sizeof host); float cx0 = PAD, cw = SB_W - 2 * PAD, ch = 168, d = 104, ccy = y + 10; int pr = ph_pressed(cx0, ccy, cw, ch);
     gfx_scale_push(pr ? 0.98f : 1, pr ? 0.98f : 1, cx0 + cw / 2, ccy + ch / 2); gfx_shadow(cx0, ccy + 8, cw, ch, 32, 30, BLACK_A(120)); glass_rrect(cx0, ccy, cw, ch, 32, RGBA(34, 31, 44, 240), 0.2f, 0.02f, 0.6f);
@@ -526,7 +534,7 @@ static void q_draw(void) {
     text_draw_wrapped(nm, tx, ty, tw, 2, F_BODY + 4, 800, TXT, -0.2f, ALIGN_START, lh);
     { char sub[200]; snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", T("Play link"), host); text_draw(sub, tx, ty + nl * lh + 8, F_SMALL, 600, ACC2, 0, tw, ALIGN_START); }
     gfx_scale_pop(); hit_act(cx0, ccy, cw, ch, link_card_act, 0, 0); y += ch + 30; }
-  else if (!Q.q[0] && !nrec) { float iy = top + (fieldY - top) * 0.35f; icon_draw("ph_search", SB_W / 2 - 50, iy, 100, WHITE_A(40)); text_draw_wrapped(T("Films, series and people, from your addons."), SB_W / 2, iy + 130, SB_W - 4 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_CENTER, 34); }
+  else if (!Q.q[0] && !nrec) { float iy = top + (fieldY - top) * 0.35f; if (iy < y + 20) iy = y + 20; icon_draw("ph_search", SB_W / 2 - 50, iy, 100, WHITE_A(40)); text_draw_wrapped(T("Films, series and people, from your addons."), SB_W / 2, iy + 130, SB_W - 4 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_CENTER, 34); }
   else if (Q.asked && Q.got >= Q.nd) { int any = 0; /* (none asked at all: said too, never a blank page) */ for (int i = 0; i < Q.nd; i++) any += Q.res[i].n; if (!any) text_draw(T("None found"), PAD, y + 10, F_BODY, 500, TXT2, 0, 0, ALIGN_START); }
   Q.v.max = y + Q.v.pos - fieldY + 40;
   { float th = INS_T + 88; gfx_rect(0, 0, SB_W, th, col_alpha(PAGE | 0xff000000u, 0.6f)); text_draw(T("Search"), PAD, INS_T + 44 - text_line_height(F_H2) / 2.0f, F_H2, 800, TXT, -0.3f, 0, ALIGN_START); }

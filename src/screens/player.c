@@ -1573,7 +1573,7 @@ static void info_hash(const char *u, char *out) { out[0] = 0; const char *p = NU
   if (!p) return; int n = 0; while (n < 40 && isxdigit((unsigned char)p[n])) n++; if (n == 40) { for (int i = 0; i < 40; i++) out[i] = (char)tolower((unsigned char)p[i]); out[40] = 0; } }
 static int likeness(const Stream *s) {
   char b[700]; sb_stream_info(s, b, sizeof b); const char *a = P.nx.info; int sc = 0;
-  if (P.nx.addon[0] && !strcmp(s->addon, P.nx.addon)) sc += 20;
+  if (P.nx.addon[0] && !strcmp(s->addon, P.nx.addon)) sc += 60; /* Lumen: the same addon counts most */
   static const char *RS[5] = { "SD", "720p", "1080p", "1440p", "4K" }; const char *r1 = res_of(a), *r2 = res_of(b);
   if (*r1 && !strcmp(r1, r2)) sc += 30; else if (*r1 && *r2) { int i1 = 0, i2 = 0; for (int i = 0; i < 5; i++) { if (!strcmp(RS[i], r1)) i1 = i; if (!strcmp(RS[i], r2)) i2 = i; } sc -= 12 * abs(i1 - i2); }
   char h1[32], h2[32]; hdr_of(a, h1, sizeof h1); hdr_of(b, h2, sizeof h2); if (!strcmp(h1, h2)) sc += 12;

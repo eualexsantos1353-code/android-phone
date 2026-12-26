@@ -13,7 +13,7 @@
 #define MAXT 20
 typedef struct { Item it; int tm, tv, done; } TR;
 typedef struct { TR r[MAXT]; int n, wait; unsigned gen; double askedAt; ItemList ready; int kind; } TRow; /* kind 0 Top 10, 1 coming soon */
-static TRow TOP = { .kind = 0 }, SOON = { .kind = 1 };
+static TRow TOP = { .kind = 0 }, SOON = { .kind = 1 }, TOPM = { .kind = 2 }, TOPS = { .kind = 3 }; /* Lumen: 2 the films' own ten, 3 the series' */
 extern void board_invalidate(void);
 
 static void today(char *o, size_t n, int fwd) { time_t t = time(NULL) + (time_t)fwd * 86400; struct tm tm; localtime_r(&t, &tm); strftime(o, n, "%Y-%m-%d", &tm); }
@@ -38,45 +38,46 @@ static int cmp_day(const void *a, const void *b) { const TR *x = a, *y = b; retu
 static void assemble(TRow *R) {
   if (R->kind == 1) qsort(R->r, (size_t)R->n, sizeof *R->r, cmp_day);
   itemlist_clear(&R->ready); R->ready.items = calloc(MAXT, sizeof(Item)); if (!R->ready.items) return;
-  for (int i = 0; i < R->n && R->ready.n < (R->kind ? 16 : 10); i++) if (R->r[i].done == 1) R->ready.items[R->ready.n++] = R->r[i].it;
+  for (int i = 0; i < R->n && R->ready.n < (R->kind == 1 ? 16 : 10); i++) if (R->r[i].done == 1) R->ready.items[R->ready.n++] = R->r[i].it;
   if (R->kind == 0) top_moves(R);
-  else for (int i = 0; i < R->ready.n; i++) { Item *it = &R->ready.items[i]; struct tm tm; memset(&tm, 0, sizeof tm); /* the day it opens, as an Upcoming card's badge */
+  else if (R->kind == 1) for (int i = 0; i < R->ready.n; i++) { Item *it = &R->ready.items[i]; struct tm tm; memset(&tm, 0, sizeof tm); /* the day it opens, as an Upcoming card's badge */
     if (sscanf(it->metaLine, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon -= 1; tm.tm_hour = 12; it->airAt = (double)mktime(&tm); }
     char y[8]; snprintf(y, sizeof y, "%.4s", it->metaLine); snprintf(it->metaLine, sizeof it->metaLine, "%s", y); }
-  fprintf(stderr, "[toprows] %s: %d titles\n", R->kind ? "soon" : "top10", R->ready.n); board_invalidate();
+  fprintf(stderr, "[toprows] %s: %d titles\n", R->kind == 1 ? "soon" : "top10", R->ready.n); board_invalidate();
 }
-static TRow *row_of(uintptr_t ud) { return (ud & 1) ? &SOON : &TOP; }
+static TRow *row_of(uintptr_t ud) { return (ud & 3) == 1 ? &SOON : (ud & 3) == 2 ? &TOPM : (ud & 3) == 3 ? &TOPS : &TOP; }
 static void on_ext(int st, const unsigned char *b, size_t len, void *ud) {
-  (void)len; uintptr_t u = (uintptr_t)ud; TRow *R = row_of(u); unsigned g = (unsigned)(u >> 9); int i = (int)((u >> 1) & 0xff); if (g != (R->gen & 0x7fffff) || i >= R->n) return;
+  (void)len; uintptr_t u = (uintptr_t)ud; TRow *R = row_of(u); unsigned g = (unsigned)(u >> 10); int i = (int)((u >> 2) & 0xff); if (g != (R->gen & 0x3fffff) || i >= R->n) return;
   cJSON *j = st == 200 ? net_json(b) : NULL; const char *im = js_str(j, "imdb_id", "");
   if (im && !strncmp(im, "tt", 2)) { snprintf(R->r[i].it.id, sizeof R->r[i].it.id, "%s", im); R->r[i].done = 1; } else R->r[i].done = 2;
   net_json_free(j); if (--R->wait == 0) assemble(R);
 }
 static void on_list(int st, const unsigned char *b, size_t len, void *ud) {
-  (void)len; uintptr_t u = (uintptr_t)ud; TRow *R = row_of(u); unsigned g = (unsigned)(u >> 1); if (g != (R->gen & 0x7fffff)) return;
-  cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *m; char d0[16]; today(d0, sizeof d0, 1);
+  (void)len; uintptr_t u = (uintptr_t)ud; TRow *R = row_of(u); unsigned g = (unsigned)(u >> 2); if (g != (R->gen & 0x3fffff)) return;
+  cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *m; char d0[16]; today(d0, sizeof d0, -7);
   cJSON_ArrayForEach(m, js_arr(j, "results")) { if (R->n >= MAXT) break; const char *pp = js_str(m, "poster_path", ""); if (!*pp) continue;
     const char *mt = js_str(m, "media_type", "movie"); if (R->kind == 0 && strcmp(mt, "movie") && strcmp(mt, "tv")) continue;
-    int tv = R->kind == 0 && !strcmp(mt, "tv"); const char *rd = js_str(m, tv ? "first_air_date" : "release_date", "");
+    int tv = R->kind == 3 || (R->kind == 0 && !strcmp(mt, "tv")); const char *rd = js_str(m, tv ? "first_air_date" : "release_date", "");
     if (R->kind == 1 && strcmp(rd, d0) < 0) continue; /* (coming soon: from tomorrow on) */
     TR *r = &R->r[R->n]; memset(r, 0, sizeof *r); r->tm = (int)js_num(m, "id", 0); r->tv = tv; if (!r->tm) continue;
     snprintf(r->it.type, sizeof r->it.type, "%s", tv ? "series" : "movie"); snprintf(r->it.name, sizeof r->it.name, "%s", js_str(m, tv ? "name" : "title", ""));
     snprintf(r->it.poster, sizeof r->it.poster, "https://image.tmdb.org/t/p/w342%s", pp);
     { const char *bp = js_str(m, "backdrop_path", ""); if (*bp) snprintf(r->it.background, sizeof r->it.background, "https://image.tmdb.org/t/p/w1280%s", bp); }
     snprintf(r->it.description, sizeof r->it.description, "%s", js_str(m, "overview", ""));
-    snprintf(r->it.metaLine, sizeof r->it.metaLine, "%s", R->kind ? rd : (strlen(rd) >= 4 ? (char[8]){ rd[0], rd[1], rd[2], rd[3], 0 } : ""));
+    snprintf(r->it.metaLine, sizeof r->it.metaLine, "%s", R->kind == 1 ? rd : (strlen(rd) >= 4 ? (char[8]){ rd[0], rd[1], rd[2], rd[3], 0 } : ""));
     R->n++; }
   net_json_free(j);
   R->wait = R->n; if (!R->n) return;
   for (int i = 0; i < R->n; i++) { char p[64]; snprintf(p, sizeof p, "/%s/%d/external_ids", R->r[i].tv ? "tv" : "movie", R->r[i].tm);
-    if (!tmdb_request(p, on_ext, (void *)(uintptr_t)(((R->gen & 0x7fffff) << 9) | ((unsigned)i << 1) | (unsigned)R->kind))) { R->r[i].done = 2; if (--R->wait == 0) assemble(R); } }
+    if (!tmdb_request(p, on_ext, (void *)(uintptr_t)(((R->gen & 0x3fffff) << 10) | ((unsigned)i << 2) | (unsigned)R->kind))) { R->r[i].done = 2; if (--R->wait == 0) assemble(R); } }
 }
 static void ask(TRow *R) {
   if (!tmdb_has_key()) return;
   R->askedAt = app_now(); R->gen++; R->n = 0; char p[400], a[16], z[16];
   if (R->kind == 0) snprintf(p, sizeof p, "/trending/all/day?language=%s", i18n_lang());
-  else { today(a, sizeof a, 1); today(z, sizeof z, 60); snprintf(p, sizeof p, "/discover/movie?language=%s&region=BR&sort_by=popularity.desc&with_release_type=2|3&release_date.gte=%s&release_date.lte=%s", i18n_lang(), a, z); }
-  tmdb_request(p, on_list, (void *)(uintptr_t)(((R->gen & 0x7fffff) << 1) | (unsigned)R->kind));
+  else if (R->kind > 1) snprintf(p, sizeof p, "/trending/%s/day?language=%s", R->kind == 2 ? "movie" : "tv", i18n_lang());
+  else { today(a, sizeof a, -7); today(z, sizeof z, 60); snprintf(p, sizeof p, "/discover/movie?language=%s&region=BR&sort_by=popularity.desc&with_release_type=2|3&release_date.gte=%s&release_date.lte=%s", i18n_lang(), a, z); }
+  tmdb_request(p, on_list, (void *)(uintptr_t)(((R->gen & 0x3fffff) << 2) | (unsigned)R->kind));
 }
 static int give(TRow *R, ItemList *out, const char *key, double every) {
   memset(out, 0, sizeof *out);
@@ -88,3 +89,5 @@ static int give(TRow *R, ItemList *out, const char *key, double every) {
 }
 int top10_items(ItemList *out) { return give(&TOP, out, "homeTop10", 3 * 3600); }
 int soon_items(ItemList *out) { return give(&SOON, out, "homeSoon", 12 * 3600); }
+int top10_kind(int kind, ItemList *out) { return give(kind == 1 ? &TOPS : &TOPM, out, "homeTop10", 3 * 3600); }
+void toprows_refresh(void) { TOP.askedAt = SOON.askedAt = TOPM.askedAt = TOPS.askedAt = 0; }

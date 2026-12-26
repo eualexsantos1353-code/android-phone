@@ -6,4 +6,5 @@
 int anime_items(int row, ItemList *out); /* a copy (0: none yet; the first call asks, the Anime page is rebuilt when it comes) */
 const char *anime_title(int row);         /* the row's i18n key */
 int anime_wide(int row);
+void anime_refresh(void);
 #endif

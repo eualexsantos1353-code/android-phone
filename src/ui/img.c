@@ -255,6 +255,10 @@ static void decode_part(Img *im, unsigned char *data, size_t len, int fromNet, c
   im->saveLater = 1;
   im->px = px; im->pw = w; im->ph = h; im->pch = 4; im->aspect = (float)w / h;
 }
+/* Lumen: a title's logo drawn in black (made for a light page) is turned white: only a picture as it is (never a poster), mostly
+   see-through, whose drawn part is nearly all dark; what has a colour of its own keeps it */
+static void light_logo(unsigned char *p, int w, int h) { long n = (long)w * h, op = 0, dk = 0; if (n < 400) return; for (long i = 0; i < n; i++) { const unsigned char *q = p + i * 4; if (q[3] < 100) continue; op++; int mx = q[0] > q[1] ? q[0] : q[1]; if (q[2] > mx) mx = q[2]; dk += mx < 70; }
+  if (op < n / 60 || op > n * 7 / 10 || dk < op * 82 / 100) return; for (long i = 0; i < n; i++) { unsigned char *q = p + i * 4; int mx = q[0] > q[1] ? q[0] : q[1], mn = q[0] < q[1] ? q[0] : q[1]; if (q[2] > mx) mx = q[2]; if (q[2] < mn) mn = q[2]; if (mx - mn > 60) continue; q[0] = q[1] = q[2] = (unsigned char)(255 - mn / 2); } }
 static void *worker(void *a) { plat_thread_background(10); int wid = (int)(intptr_t)a;
   for (;;) {
     pthread_mutex_lock(&mu);
@@ -265,7 +269,7 @@ static void *worker(void *a) { plat_thread_background(10); int wid = (int)(intpt
     if (!im->pin && !im->wantPal && frameNo - im->lastUse > 30) { im->state = 2; im->wantTex = 0; pthread_mutex_unlock(&mu); continue; } /* (half a second: a card a fast scroll went past is not fetched, as the reference app refuses what is off screen while it moves) */
     im->state = 1; if (wid < WORKERS_MAX) busy[wid] = im;
     pthread_mutex_unlock(&mu);
-    load(im);
+    load(im); if (im->px && im->fit < 0 && im->pch == 4 && im->pw > im->ph) light_logo(im->px, im->pw, im->ph);
     pthread_mutex_lock(&mu); if (wid < WORKERS_MAX) busy[wid] = NULL;
     if (im->state != 3) im->state = 2;
     done_push(im);

@@ -310,3 +310,6 @@ int video_draws_pictures(void) { return 1; }
 /* the TV's link kept while the app is out of sight (cast.c: on while linked, off after 20 min with nothing playing): the
    cast service stays in the foreground, its notification paused, or Android freezes the app and the TV loses the phone */
 void pplat_cast_link(int on) { JNIEnv *e = env(); jmethodID m = sm(e, "castLink", "(Z)V"); if (m) { (*e)->CallStaticVoidMethod(e, cls(e), m, (jboolean)(on != 0)); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); } }
+/* Lumen: the calendar's file changed (core/calx.c): the notices and the widget read it again; a title asked for by one of them */
+void pplat_alerts_sync(void) { JNIEnv *e = env(); jmethodID m = vm("alertsSync", "()V"); if (m) { (*e)->CallStaticVoidMethod(e, cls(e), m); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); } }
+int pplat_take_open_title(char *out, size_t cap) { out[0] = 0; JNIEnv *e = env(); jmethodID m = vm("takeOpenTitle", "()Ljava/lang/String;"); if (m) jstr_copy(e, (jstring)(*e)->CallStaticObjectMethod(e, cls(e), m), out, cap); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); return out[0] != 0; }

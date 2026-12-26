@@ -19,6 +19,7 @@ typedef struct {
   int ep; char epName[256];      /* an episode card on a title page: its menu offers the streams */
   int newEp; double airAt;       /* Continue Watching: new episodes out since it was watched; Upcoming: when it airs */
   char tag[32];                  /* Lumen: a card's own badge (Top 10: up 2 / new; an anime: how many episodes behind) */
+  int rank;                      /* Lumen: its place in a Top 10, drawn big over its poster (0: none) */
   int shape;                     /* the addon's posterShape: 0 poster (2:3), 1 landscape (16:9), 2 square (#116) */
 } Item;
 typedef struct { Item *items; int n; int total; /* total: the metas in the answer (a page may hold more than kept); -1: the source did not answer */ } ItemList;

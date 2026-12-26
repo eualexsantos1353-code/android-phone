@@ -545,6 +545,7 @@ static void bar_draw_in(void);
 float phMiniH; static Tween miniT; /* the cast mini player: there while a title plays on the TV, on every page but Settings */
 int cast_mini_want(void); void cast_mini_content(float x, float y, float w, float h); void cast_mini_fly(float x, float y, float h); void cast_mini_place(float x, float y, float w, float h); float cast_mini_fly_k(void);
 void phone_bar_draw(void) { extern float ph_live_full(void); float lf = SCR == SCR_LIVE ? ph_live_full() : 0; if (lf > 0.98f) return; if (lf > 0.002f) gfx_opacity_push(1 - lf); barDrawing = 1; bar_draw_in(); barDrawing = 0; if (lf > 0.002f) gfx_opacity_pop(); } /* (All channels' preview filling the screen: the bar fades with the page) */
+static float barSh = 1;
 static void bar_draw_in(void) {
   extern int ph_search_on(void); if (SCR == SCR_LOGIN || !app_splash_done || player_open()) { CX.seen = 0; return; }
   float cy = SB_H - INS_B - 18 - 44, r = 44; /* the bar's middle line: 88 tall, 18 above the gesture bar */
@@ -570,6 +571,8 @@ static void bar_draw_in(void) {
     else if (CX.show.v > 0.01f && cxLast.n) { tween_tick(&CX.show, phDt); cx_draw(&cxLast, 2, 0, CX.show.v, 0); }
     if (nb) cx_draw(&CXN, 1, pdx < 0 ? pdx + SB_W : pdx - SB_W, 1, 0);
     CXN.seen = 0; }
+  { static Tween bs; int want = store_bool("barShrink", 0) && SCR == SCR_HOME && CX.show.to < 0.5f; tween_to(&bs, want, 0.26f, EASE_WEB); tween_tick(&bs, phDt); barSh = 1 - 0.20f * bs.v; } /* Lumen (off unless chosen): going down the page the bar shrinks, coming up it is whole again */
+  if (barSh < 0.999f) gfx_scale_push(barSh, barSh, SB_W / 2, SB_H - INS_B - 18);
   CX.seen = 0;
   cast_mini_place(barX, miniY, barW, 106); float fk = cast_mini_fly_k(); if (fk >= 0) cast_mini_fly(0, 0, 0); /* (the remote shrinking into it: drawn where it lands) */
   if (miniT.v > 0.01f) { float k = fk >= 0 ? clampf((fk - 0.7f) / 0.3f, 0, 1) : miniT.v, h = 106, my = fk >= 0 ? miniY : miniY + (1 - k) * 60, pk = press_k(barX, my, barW - 170, h), s = 1 - 0.03f * pk; /* (pressed on its picture or name: it gives a little; on a button: only the button) */ /* the cast mini player: comes up over the bar, a tap opens the remote */
@@ -634,7 +637,7 @@ static void bar_draw_in(void) {
     gfx_scale_push(k, k, x + w / 2, cy); soft_shadow(x + w / 2 - 26, cy - 26, 52, 52); icon_draw(IC[i], x + w / 2 - 26, cy - 26, 52, c); gfx_scale_pop();
     hit_act(x, cy - r, w, ph, tab_act, i, 0); }
   if (swOn) gfx_scale_pop();
-  el_pop();
+  el_pop(); if (barSh < 0.999f) gfx_scale_pop();
   /* added to the Library or downloading: a drop of the same glass, holding a round cut of the poster, flies from the finger
      along an arc to its place, smaller as it goes, stretching with its speed; near the end the poster melts into it, and
      the pill swallows it (above: it swells there, its sign pops, a click) */
@@ -649,12 +652,12 @@ static void bar_draw_in(void) {
     timer_tick(&flyT, phDt); if (!flyT.on) { flyPulse = app_now(); pplat_haptic_k(HK_CLICK, 0.8f); } }
   if (qpOpen || qpA.v > 0.005f) qp_draw(qpDrawAt[0], qpDrawAt[1]); /* the faces held up over the profile button */
 }
-void phone_tick(float dt) { phDt = dt; frameNo++; ph_native_field_frame();
+void phone_tick(float dt) { phDt = dt; frameNo++; ph_native_field_frame(); { extern void ph_update_tick(void); ph_update_tick(); }
   { extern int player_from_preview(void); extern int player_to_preview(int anim); int pplat_held(void); static int seenSide, wasFrom; static double upAt; int from = player_from_preview();
     if (from != wasFrom) { wasFrom = from; seenSide = 0; upAt = 0; }
     if (from && frameNo % 6 == 0) { int h = pplat_held(); if (h == 0) { seenSide = 1; upAt = 0; } else if (h == 1 && seenSide) { if (!upAt) upAt = app_now(); else if (app_now() - upAt > 0.35) { upAt = 0; player_to_preview(1); } } else upAt = 0; } } /* a channel from the page's preview, the phone turned upright again: back into the preview */
   { int pplat_fullscreen_on(void); void pplat_fullscreen(int on); extern int player_open(void); static double offAt; if (pplat_fullscreen_on() && !player_open()) { if (!offAt) offAt = app_now(); else if (app_now() - offAt > 0.4) { fprintf(stderr, "[phone] sideways with no player: upright again\n"); pplat_fullscreen(0); offAt = 0; } } else offAt = 0; } /* (sideways belongs to the player alone: whatever asked for it, no player, the phone turns freely again) */
-  { static int told; if (sb_session_lost() && !told && app_splash_done && !player_open() && SCR != SCR_LOGIN) { told = 1; toast(T("Signed out on this phone: sign in again"), 3200, NULL); app_go(SCR_LOGIN, NULL, 0); } if (!sb_session_lost()) told = 0; } /* (the account dropped this sign-in: Continue Watching and the Library stop syncing until it is back) */ { int pplat_take_open_downloads(void); static int want; if (frameNo % 4 == 0 && pplat_take_open_downloads()) want = 1; if (want && app_splash_done && !player_open()) { want = 0; ph_sheet_close(); if (SCR != SCR_DISC) app_go(SCR_DISC, NULL, 1); } } /* (its notification tapped: straight to Downloads, as soon as the app is up) */ { void ph_leave_tick(void); ph_leave_tick(); } if (frameNo == 3) { void pplat_first_frame(void); pplat_first_frame(); } /* (two frames of its own drawn: Android's cover over them can go) */ ph_dl_tick(); back_tick(); tab_tick(); hold_tick(); { extern float app_hold_progress(void); float hp = app_hold_progress(); if (hp > 0) ph_hold_feel(hp); } /* a card held: its ticks */ cur ^= 1; nDrag[cur] = 0; dragFloor[cur] = 0; nScrub[cur] = 0;
+  { static int told; if (sb_session_lost() && !told && app_splash_done && !player_open() && SCR != SCR_LOGIN) { told = 1; toast(T("Signed out on this phone: sign in again"), 3200, NULL); app_go(SCR_LOGIN, NULL, 0); } if (!sb_session_lost()) told = 0; } /* (the account dropped this sign-in: Continue Watching and the Library stop syncing until it is back) */ { int pplat_take_open_downloads(void); static int want; if (frameNo % 4 == 0 && pplat_take_open_downloads()) want = 1; if (want && app_splash_done && !player_open()) { want = 0; ph_sheet_close(); if (SCR != SCR_DISC) app_go(SCR_DISC, NULL, 1); } } /* (its notification tapped: straight to Downloads, as soon as the app is up) */ { extern int pplat_take_open_title(char *, size_t); static char tt[170]; if (frameNo % 4 == 2 && !tt[0]) pplat_take_open_title(tt, sizeof tt); if (tt[0] && app_splash_done && !player_open() && SCR != SCR_LOGIN) { char *b = strchr(tt, '|'); if (b) { *b = 0; DetailParams dp; memset(&dp, 0, sizeof dp); snprintf(dp.it.type, sizeof dp.it.type, "%.15s", tt); snprintf(dp.it.id, sizeof dp.it.id, "%.100s", b + 1); ph_sheet_close(); app_go(SCR_DETAIL, &dp, 0); } tt[0] = 0; } } /* Lumen: a new episode's notice or the widget: straight to its title */ { void ph_leave_tick(void); ph_leave_tick(); } if (frameNo == 3) { void pplat_first_frame(void); pplat_first_frame(); } /* (two frames of its own drawn: Android's cover over them can go) */ ph_dl_tick(); back_tick(); tab_tick(); hold_tick(); { extern float app_hold_progress(void); float hp = app_hold_progress(); if (hp > 0) ph_hold_feel(hp); } /* a card held: its ticks */ cur ^= 1; nDrag[cur] = 0; dragFloor[cur] = 0; nScrub[cur] = 0;
   if (F.down && !F.drag && !F.pressed && !F.caught && app_now() - F.t0 >= HOLD_AFTER) { F.pressed = 1; if (sheet || app_overlay || F.y0 < barTop) app_pointer_button(1, F.x, F.y); } /* (on the bar, its row of choices or the mini player: the page under them never held) */ /* a finger that rests: OK held */
   if (app_now() - insAt < 1.5 || !(frameNo % 30)) { static int n; if (!(n++ % 6) || app_now() - insAt >= 1.5) { float t, b; pplat_insets(&t, &b); INS_T = t / pxPerUnit; INS_B = b / pxPerUnit; } } /* after a turn the system bars come back a moment later */
   keyboard_tick(); cast_pump();

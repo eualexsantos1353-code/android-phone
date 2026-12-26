@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- the new episodes' notices are set again after the phone starts -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- in-app updates: the new APK handed to the system's installer (the user confirms) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- downloads: their notification, and the service that keeps them going in the background -->
@@ -59,6 +61,14 @@
         <!-- the app opens again after an update it started itself (UpdatedReceiver) -->
         <receiver android:name="app.stremioorigin.phone.UpdatedReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <!-- Lumen: new episodes told by the phone, and the home-screen widget -->
+        <receiver android:name="app.stremioorigin.phone.Alerts" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /><action android:name="android.intent.action.TIMEZONE_CHANGED" /></intent-filter>
+        </receiver>
+        <receiver android:name="app.stremioorigin.phone.NextWidget" android:exported="false" android:label="Pr&#243;ximo epis&#243;dio">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/next_widget_info" />
         </receiver>
     </application>
 

@@ -81,4 +81,4 @@ jobs:
           for ABI in arm64-v8a armeabi-v7a; do
             cp "$D/app-$ABI-debug.apk" "/tmp/stremio-origin-phone-$LUMEN_VER-$ABI.apk"
           done
-          gh release create "lumen-$LUMEN_VER" /tmp/stremio-origin-phone-*.apk -R "${{ github.repository }}" --target "${{ github.sha }}" --title "Lumen $LUMEN_VER" --notes "Lumen para celular $LUMEN_VER"
+          gh release create "lumen-$LUMEN_VER" /tmp/stremio-origin-phone-*.apk -R "${{ github.repository }}" --target "${{ github.sha }}" --title "Lumen $LUMEN_VER" --notes-file android-phone/NOVIDADES.md

@@ -4,4 +4,5 @@
 #define SB_RELEASES_H
 #include "core/stremio.h"
 int releases_items(ItemList *out); /* a copy of the row (0: none yet; the first call asks, the board is rebuilt when it comes) */
+void releases_refresh(void);
 #endif

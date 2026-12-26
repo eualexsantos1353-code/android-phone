@@ -62,3 +62,4 @@ int releases_items(ItemList *out) {
   out->items = calloc((size_t)R.ready.n, sizeof(Item)); if (!out->items) return 0;
   memcpy(out->items, R.ready.items, (size_t)R.ready.n * sizeof(Item)); out->n = R.ready.n; return out->n;
 }
+void releases_refresh(void) { R.askedAt = 0; }
