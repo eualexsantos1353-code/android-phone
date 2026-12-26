@@ -136,7 +136,7 @@ static void a_zap(int sd, int b) { (void)b; keep(); live_zap(sd > 0 ? 1 : -1); p
 static void a_todl(int a, int b) { (void)a; (void)b; player_back(); app_go(SCR_DISC, NULL, 1); }
 #define TOPY 74.0f
 #define TOPR 48.0f
-#define DLX (SB_W - 320)
+#define DLX (SB_W - 436)
 /* the download button held: it opens into a card with everything about the download (how far, how much, how fast,
    how long left, its peers); a tap on the card folds it back; a tap on the button pauses or goes on */
 static void a_dlfold(int a, int b) { (void)a; (void)b; dlOpen = 0; keep(); pplat_haptic_k(HK_TICK, 0.5f); }
@@ -531,7 +531,7 @@ static void notice_draw(float osd) {
 #define TOPR 48.0f
 #define LOCKX (SB_W - 204)
 #define TVX (SB_W - 88)
-#define DLX (SB_W - 320)
+#define DLX (SB_W - 436)
 /* ---- the title, top left: its logo (else its name), and under it smaller the year, genre and age (or S:E and the
    episode's name) ---- */
 static char ageFor[96], ageLbl[32]; static unsigned ageSess;
